@@ -1,0 +1,18 @@
+From: OpenAI Codex <codex@openai.com>
+Subject: [PATCH] riscv: dts: use MCLK1 for Labplus 1956 BF3238
+
+The camera clock is routed to M_CLK1 on IO13. Match the working
+MicroPython board configuration, which selects clock channel 1.
+
+---
+diff --git a/arch/riscv/boot/dts/canaan/k230-canmv-labplus-1956-lcd.dts b/arch/riscv/boot/dts/canaan/k230-canmv-labplus-1956-lcd.dts
+--- a/arch/riscv/boot/dts/canaan/k230-canmv-labplus-1956-lcd.dts
++++ b/arch/riscv/boot/dts/canaan/k230-canmv-labplus-1956-lcd.dts
+@@ -104,7 +104,7 @@
+ 	dev0-sensor-name = "bf3238";
+ 	dev0-sensor-mode = <0>;
+ 	dev0-sensor-i2c-bus = <4>; /* CSI2 */
+-	dev0-sensor-mclk-id = <0>; /* MCLK1 / GPIO13 */
++	dev0-sensor-mclk-id = <1>; /* MCLK1 / GPIO13 */
+ 	dev0-sensor-use-chip-clk = <1>;
+ };

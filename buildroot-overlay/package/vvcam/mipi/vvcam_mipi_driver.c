@@ -68,6 +68,7 @@
 #include "k230_vi.h"
 #include <linux/gpio/consumer.h>
 #include <linux/delay.h>
+#include "../include/vvcam_sensor_reset.h"
 
 
 static int vvcam_mipi_open(struct inode *inode, struct file *file)
@@ -166,6 +167,7 @@ static long vvcam_mipi_ioctl(struct file *file,
 {
     struct vvcam_mipi_dev *mipi_dev;
     int ret = 0;
+    unsigned int requested_csi;
     // uint32_t reset;
     // uint32_t stream_enable;
     vvcam_input_dev_attr_t mipi_cfg;
@@ -183,6 +185,29 @@ static long vvcam_mipi_ioctl(struct file *file,
     mutex_lock(&mipi_dev->mlock);
 
     switch(cmd) {
+    case VVCAM_MIPI_PULSE_SENSOR_RESET:
+        if (copy_from_user(&requested_csi, (void __user *)arg,
+                           sizeof(requested_csi))) {
+            ret = -EFAULT;
+            break;
+        }
+        if (requested_csi != mipi_dev->id ||
+            IS_ERR_OR_NULL(mipi_dev->reset_gpio)) {
+            ret = -ENODEV;
+            break;
+        }
+        /* GPIO is active low. Match the working firmware's reset sequence
+         * after the sensor MCLK has been enabled by the caller.
+         */
+        gpiod_set_value_cansleep(mipi_dev->reset_gpio, false);
+        usleep_range(1000, 2000);
+        gpiod_set_value_cansleep(mipi_dev->reset_gpio, true);
+        usleep_range(1000, 2000);
+        gpiod_set_value_cansleep(mipi_dev->reset_gpio, false);
+        usleep_range(5000, 6000);
+        dev_info(mipi_dev->dev, "sensor reset after MCLK on CSI%u\n",
+                 requested_csi);
+        break;
     case VVCAM_MIPI_RESET:
         if (!IS_ERR(mipi_dev->reset_csi)) {
             dev_info(mipi_dev->dev, "csi reset\n");
@@ -335,7 +360,8 @@ static int vvcam_mipi_probe(struct platform_device *pdev)
         mdelay(100);
         gpiod_set_value_cansleep(mipi_dev->reset_gpio, false);
         mdelay(100);
-        gpiod_set_value_cansleep(mipi_dev->reset_gpio, true);
+        /* reset-gpios is active low: logical 0 releases the sensor. */
+        gpiod_set_value_cansleep(mipi_dev->reset_gpio, false);
         printk("sensor gpio%d reset success!!!! \n",mipi_dev->reset_gpio);
 
     }

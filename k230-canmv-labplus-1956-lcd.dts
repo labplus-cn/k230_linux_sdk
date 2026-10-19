@@ -104,7 +104,7 @@
 	dev0-sensor-name = "bf3238";
 	dev0-sensor-mode = <0>;
 	dev0-sensor-i2c-bus = <4>; /* CSI2 */
-	dev0-sensor-mclk-id = <0>; /* MCLK1 / GPIO13 */
+	dev0-sensor-mclk-id = <1>; /* MCLK1 / GPIO13 */
 	dev0-sensor-use-chip-clk = <1>;
 };
 

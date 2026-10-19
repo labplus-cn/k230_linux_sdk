@@ -10,6 +10,7 @@
 #include <sys/ioctl.h>
 #include <linux/i2c-dev.h>
 #include <linux/i2c.h>
+#include <vvcam_sensor_reset.h>
 
 #define I2C_SLAVE_ADDRESS 0x6e
 
@@ -88,10 +89,10 @@ struct bf3238_ctx {
 static int read_reg(struct bf3238_ctx* ctx, uint16_t addr, uint8_t* value) {
     struct i2c_msg msg[2];
     struct i2c_rdwr_ioctl_data data;
+    uint8_t reg = (uint8_t)addr;
 
-    addr = htobe16(addr);
     msg[0].addr = I2C_SLAVE_ADDRESS;
-    msg[0].buf = (uint8_t*)&addr;
+    msg[0].buf = &reg;
     msg[0].len = 1;
     msg[0].flags = 0;
 
@@ -105,7 +106,7 @@ static int read_reg(struct bf3238_ctx* ctx, uint16_t addr, uint8_t* value) {
 
     int ret = ioctl(ctx->i2c, I2C_RDWR, &data);
     if (ret != 2) {
-        fprintf(stderr, "bf3238: i2c read reg %04x error %d(%s)\n", be16toh(addr), errno, strerror(errno));
+        fprintf(stderr, "bf3238: i2c read reg %04x error %d(%s)\n", addr, errno, strerror(errno));
         return -1;
     }
 
@@ -202,6 +203,42 @@ static int bf3238_read_chip_id(struct bf3238_ctx *sensor, uint32_t *chip_id)
     return -1;
 }
 
+static int bf3238_reset_after_mclk(uint8_t csi_idx)
+{
+    char path[32];
+    unsigned int physical_csi = csi_idx;
+
+    for (unsigned int slot = 0; slot < 3; slot++) {
+        int fd;
+        int ret;
+        int saved_errno;
+
+        snprintf(path, sizeof(path), "/dev/vvcam-mipi.%u", slot);
+        fd = open(path, O_RDWR);
+        if (fd < 0) {
+            if (errno == ENOENT)
+                continue;
+            fprintf(stderr, "bf3238: open %s failed: %s\n",
+                    path, strerror(errno));
+            return -1;
+        }
+
+        ret = ioctl(fd, VVCAM_MIPI_PULSE_SENSOR_RESET, &physical_csi);
+        saved_errno = errno;
+        close(fd);
+        if (ret == 0)
+            return 0;
+        if (saved_errno != ENODEV) {
+            fprintf(stderr, "bf3238: reset CSI%u via %s failed: %s\n",
+                    csi_idx, path, strerror(saved_errno));
+            return -1;
+        }
+    }
+
+    fprintf(stderr, "bf3238: no MIPI device for CSI%u reset\n", csi_idx);
+    return -1;
+}
+
 static int probe(const struct vvcam_sensor_hw *hw, uint32_t *chip_id)
 {
     struct bf3238_ctx sensor;
@@ -218,6 +255,9 @@ static int probe(const struct vvcam_sensor_hw *hw, uint32_t *chip_id)
     sensor.hw = local;
 
     vvcam_sensor_apply_mclk(&local, &probe_mclk);
+
+    if (bf3238_reset_after_mclk(local.csi_idx) != 0)
+        return -1;
 
     if (bf3238_open_i2c_bus(&sensor, local.i2c_bus))
         return -1;

@@ -1,0 +1,95 @@
+#!/bin/sh
+# USB0 composite gadget for Labplus 1956: serial console, FAT disk and RNDIS.
+set -eu
+
+gadget=/sys/kernel/config/usb_gadget/k230_1956
+disk=/root/usb-storage.img
+udc=91500000.usb
+
+start() {
+    modprobe libcomposite
+    if ! grep -q ' /sys/kernel/config configfs ' /proc/mounts; then
+        mount -t configfs none /sys/kernel/config
+    fi
+
+    if [ -d "$gadget" ]; then
+        if [ -s "$gadget/UDC" ]; then
+            echo 'USB0 composite gadget already active'
+            return 0
+        fi
+        echo 'USB0 gadget exists but is unbound; inspect configfs before retrying' >&2
+        return 1
+    fi
+
+    # The backing file lives on the writable root filesystem. Never share it
+    # with a mounted filesystem on the device while the host owns the LUN.
+    if [ ! -e "$disk" ]; then
+        dd if=/dev/zero of="$disk" bs=1M count=48
+        mkdosfs -F 32 "$disk"
+    fi
+
+    mkdir "$gadget"
+    cd "$gadget"
+    echo 0x29f1 > idVendor
+    echo 0x0107 > idProduct
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    echo 0xef > bDeviceClass
+    echo 0x02 > bDeviceSubClass
+    echo 0x01 > bDeviceProtocol
+
+    mkdir -p strings/0x409 configs/c.1/strings/0x409
+    echo 195600000001 > strings/0x409/serialnumber
+    echo Canaan > strings/0x409/manufacturer
+    echo 'Labplus 1956 USB Console/Disk/Network' > strings/0x409/product
+    echo 'ACM + Mass Storage + RNDIS' > configs/c.1/strings/0x409/configuration
+    echo 250 > configs/c.1/MaxPower
+
+    mkdir functions/acm.usb0
+    ln -s functions/acm.usb0 configs/c.1/acm.usb0
+
+    mkdir functions/mass_storage.usb0
+    echo 1 > functions/mass_storage.usb0/stall
+    echo 1 > functions/mass_storage.usb0/lun.0/removable
+    echo "$disk" > functions/mass_storage.usb0/lun.0/file
+    ln -s functions/mass_storage.usb0 configs/c.1/mass_storage.usb0
+
+    mkdir functions/rndis.usb0
+    echo 02:50:30:19:56:01 > functions/rndis.usb0/dev_addr
+    echo 02:50:30:19:56:02 > functions/rndis.usb0/host_addr
+    ln -s functions/rndis.usb0 configs/c.1/rndis.usb0
+
+    # Microsoft OS descriptors help Windows bind its built-in RNDIS driver.
+    echo 1 > os_desc/use
+    echo 0xcd > os_desc/b_vendor_code
+    echo MSFT100 > os_desc/qw_sign
+    echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
+    echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
+    ln -s configs/c.1 os_desc/c.1
+
+    [ -e "/sys/class/udc/$udc" ] || { echo "USB0 UDC $udc unavailable" >&2; return 1; }
+    echo "$udc" > UDC
+    ip link set dev usb0 up
+    ip addr add 192.168.7.2/24 dev usb0
+    echo 'USB0 composite gadget active: /dev/ttyGS0, USB disk, usb0'
+}
+
+stop() {
+    [ -d "$gadget" ] || return 0
+    echo '' > "$gadget/UDC"
+    ip link set dev usb0 down 2>/dev/null || true
+    cd "$gadget"
+    rm configs/c.1/acm.usb0 configs/c.1/mass_storage.usb0 configs/c.1/rndis.usb0 os_desc/c.1
+    echo '' > functions/mass_storage.usb0/lun.0/file
+    rmdir functions/acm.usb0 functions/mass_storage.usb0 functions/rndis.usb0
+    rmdir configs/c.1/strings/0x409 configs/c.1 strings/0x409
+    cd /
+    rmdir "$gadget"
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop ;;
+    restart|reload) stop; start ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 2 ;;
+esac
