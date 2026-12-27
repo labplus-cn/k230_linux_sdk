@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import shutil
 import sys
+from catalog import EXAMPLES, VERSION, sources
 
 src = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
@@ -14,9 +15,19 @@ dst = parser.parse_args().destination.expanduser().resolve()
 if dst.is_relative_to(src):
     parser.error('choose a separate directory')
 dst.mkdir(parents=True, exist_ok=False)
-for name in ('board','skills','knowledge','examples','pc'):
+for name in ('board','skills','knowledge','pc'):
     shutil.copytree(src/name, dst/name, ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-for name in ('transport.py','flash.py','k230.py','knowledge_server.py','README.md','requirements.txt'):
+for key in EXAMPLES:
+    target = dst/'examples'/key
+    target.mkdir(parents=True)
+    for f in sources(key):
+        shutil.copyfile(f, target/f.name)
+        if f.suffix == '.sh':
+            (target/f.name).chmod(0o755)
+mqtt_ui = src/'examples/mqtt_panel/ui.so'
+if mqtt_ui.is_file():
+    shutil.copyfile(mqtt_ui, dst/'examples/mqtt_panel/ui.so')
+for name in ('catalog.py','verify.py','transport.py','flash.py','k230.py','knowledge_server.py','README.md','requirements.txt'):
     shutil.copyfile(src/name, dst/name)
 
 
@@ -27,7 +38,7 @@ def save(name, data):
 
 
 name = 'labplus-k230'
-meta = dict(name=name, version='0.1.0', description='Labplus K230 1956 Linux development',
+meta = dict(name=name, version=VERSION, description='Labplus K230 1956 and K230D AI Camera V4 Linux development',
             author={'name':'Labplus'})
 save('plugin.json', dict(meta, extensions={'com.openai':{'requires_local_executor':True}}))
 save('.agents/plugins/marketplace.json', dict(name=name, interface={'displayName':'Labplus K230'},

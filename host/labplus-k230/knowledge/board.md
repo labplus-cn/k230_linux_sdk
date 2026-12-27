@@ -6,3 +6,5 @@
 - LCD 为 ST7701 480×800 竖屏，使用 DRM /dev/dri/card0。屏幕倒置时检查实物方向，默认不旋转。
 - eMMC 的 p1 是启动区，p2 是 2048 MiB 根分区，p3 是 5280 MiB FAT32 数据盘。应用放在 p2 的 /data/apps。不能把 p3 当作普通 Linux 目录。
 - USB0 是烧录和复合设备口，USB1 为 Host。正常 VID:PID 29f1:0108，BootROM 29f1:0230。多块板可能具有相同序列号，开发时只接一块。
+
+1956 PORT2 的 P2 信号是 GPIO48（gpiochip1 第 16 线），高电平点亮，不能与 I²C0 或 UART4 共用。V4 的 IO48 用于摄像头总线，禁止照搬此接法。触屏人脸、音乐和 MQTT 面板分别查 guide(face_lvgl)、guide(mp3_lvgl) 和 guide(mqtt)。音频与颜色排查查 guide(troubleshooting)。

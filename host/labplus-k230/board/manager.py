@@ -1,4 +1,4 @@
-"""Shared package checks and Linux application supervisor for Labplus 1956."""
+"""Shared package checks and Linux application supervisor for Labplus K230 Linux boards."""
 import hashlib
 import json
 import os
@@ -16,7 +16,14 @@ ROOT = Path('/data/apps')
 LIMIT = 128 * 1024**2
 LOG = 512 * 1024
 LUN = Path('/sys/kernel/config/usb_gadget/g1/functions/mass_storage.usb0/lun.0/file')
-PART = '/dev/mmcblk0p3'
+def usb_partition(release):
+    if 'CONF:k230d-labplus-ai-camera_v4_sdcard' in release.splitlines():
+        return '/dev/mmcblk1p3'
+    return '/dev/mmcblk0p3'
+
+
+_release = Path('/etc/version/release_version')
+PART = usb_partition(_release.read_text() if _release.is_file() else '')
 
 
 def check(ok, reason):
@@ -187,7 +194,7 @@ def start(app):
 
 
 def disk(pkg, sha):
-    check(LUN.read_text().strip() == '', 'eject K230_1956 on PC first')
+    check(LUN.read_text().strip() == '', 'eject the USB disk on PC first')
     check(PART not in Path('/proc/mounts').read_text(), 'partition already mounted')
     with tempfile.TemporaryDirectory(dir='/run') as tmp:
         try:

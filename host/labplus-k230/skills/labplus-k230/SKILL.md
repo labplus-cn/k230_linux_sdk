@@ -1,7 +1,11 @@
 ---
 name: labplus-k230
-description: 在 Labplus K230 1956 Linux eMMC 上开发、上传和调试 Python、C 或 C++ 应用，以及校验或烧录 1956 固件。处理 BF3238、ST7701、ADB、CDC、MTP、K230_1956 U 盘和 k230-flash 连接问题时使用。
+description: 在 Labplus K230 1956 eMMC 或 K230D AI Camera V4 SD 或 eMMC 上开发、上传和调试 Python、C 或 C++ 应用，以及校验或烧录对应板型固件。开发 YOLOv8、人脸、车牌、OCR、TTS、唤醒词、语音命令、MP3 和 MQTT 应用。处理 BF3238、ST7701、ADB、CDC、MTP、K230_1956 U 盘和 k230-flash 连接问题时使用。
 ---
+
+视觉、语音与音频先查 guide(models)，再用 guide(示例ID) 和 example(id, file="@list") 定位说明与源文件。排障查 guide(troubleshooting)。运行 examples 列目录，new 示例ID 新目录 复制完整项目及同级依赖。进阶应用需在 Linux 或 WSL 设置 SDK_ROOT 并运行项目 build.sh。核对板型、空闲内存、外设与应用名，V4 同一时间仅运行一个 KPU 应用。不要把打包通过当作实机验证。
+
+AI Camera V4 先查 guide(ai_camera_v4)，使用 368×552 无触屏示例。核对 inspect 的 board 和 medium。SD 版为 MMC1，带 Wi-Fi，使用 --medium SDCARD。8 GB eMMC 版为 MMC0，无 Wi-Fi，使用 --medium EMMC。1956 使用独立的 eMMC 镜像。
 
 先查本地 MCP 的 guide(board)、guide(api)、guide(usb)，或读取 knowledge 目录。通过 example 取示例，复制到用户项目后再修改。使用独立的 app.json name。用户只要求生成代码时保持离线。
 

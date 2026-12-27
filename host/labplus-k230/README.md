@@ -1,5 +1,6 @@
-# Labplus K230 1956 应用开发包 0.1
+# Labplus K230 1956 与 K230D AI Camera V4 应用开发包 0.2.0
 
+AI Camera V4 的 SD 卡和 8 GB eMMC 配置、显示、引脚和摄像头示例见 [V4 指南](knowledge/ai_camera_v4.md)。下方 eMMC 烧录说明只用于 1956。
 适配本项目 Linux eMMC 固件。日常应用开发不需要完整固件 SDK。板端以 root 运行，开发期间只连接可信的电脑、运行可信程序，避免将调试口开放到网络。本工具不提供应用沙箱。
 
 ## 安装与连接
@@ -100,3 +101,9 @@ Windows 用户在 WSL2 Ubuntu 里解压工具链并运行编译命令。建议�
 ## MQTT 服务器与触屏管理
 
 新固件内置 Mosquitto，默认关闭。用 `python k230.py mqtt status` 查看状态。面板位于 examples/mqtt_panel，安装应用管理器后执行 `python k230.py upload examples/mqtt_panel` 和 `python k230.py run lp_mqtt`。先停止其他屏幕应用。完整用法和局域网访问限制见 [MQTT 指南](knowledge/mqtt.md)。
+
+## 0.2.0 示例库
+
+用 `python k230.py examples` 列出项目。用 `python k230.py new open_kws_ai_camera work` 复制到新目录，保留同级依赖。参阅 [模型与构建](knowledge/models.md) 和 [实板排障](knowledge/troubleshooting.md)。进阶示例需要已构建的对应板型 Linux SDK，Windows 可通过 WSL 编译，再从 Windows 上传。MCP 的 guide 支持按进阶示例 ID 取说明。example 可传 file 为 @list 或文件名。升级后重新加载客户端，查询 tools/list 确认示例已更新。
+
+在生成的插件目录运行 `python verify.py` 检查三份 MCP 配置及九个进阶示例。已连接单块安装过应用管理器的开发板时，`python verify.py --device` 另行上传并运行独立的 lp_plugin_check，验证摘要、退出码与日志。该测试保留一个小型测试应用，不修改自启动。

@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 
 from board.manager import check, digest, manifest, unpack
+import catalog
 import flash
 import transport
 
@@ -63,7 +64,7 @@ def setup(link):
 
 
 def mqtt_options(sub):
-    commands = sub.add_parser('mqtt', help='1956 Mosquitto broker').add_subparsers(
+    commands = sub.add_parser('mqtt', help='Labplus Mosquitto broker').add_subparsers(
         dest='action', required=True)
     for action in ('status', 'start', 'stop', 'restart'):
         commands.add_parser(action)
@@ -112,11 +113,16 @@ def main():
     conn.add_argument('--serial', help='ADB serial')
     conn.add_argument('--port', help='idle CDC getty, e.g. COM91')
     sub = parser.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('examples', help='list bundled projects')
+    new = sub.add_parser('new', help='copy an example with sibling dependencies')
+    new.add_argument('id', choices=sorted(catalog.EXAMPLES))
+    new.add_argument('destination', type=Path, help='new workspace')
     for cmd in ('devices', 'info', 'diagnose', 'setup', 'list', 'flash-devices', 'upgrade-mode'):
         sub.add_parser(cmd)
     sub.add_parser('inspect').add_argument('image', type=Path)
-    f = sub.add_parser('flash', help='destructive, 1956 eMMC only')
+    f = sub.add_parser('flash', help='destructive, 1956 eMMC or AI Camera V4 SD/eMMC')
     f.add_argument('image', type=Path)
+    f.add_argument('--medium', choices=['EMMC','SDCARD'], default='EMMC')
     f.add_argument('--port-path', required=True)
     f.add_argument('--sha256', required=True)
     f.add_argument('--confirm-erase', action='store_true', required=True)
@@ -140,12 +146,16 @@ def main():
     mqtt_options(sub)
     a = parser.parse_args()
     cmd = a.cmd
+    if cmd == 'examples':
+        return sorted(catalog.EXAMPLES)
+    if cmd == 'new':
+        return str(catalog.scaffold(a.id, a.destination).resolve())
     if cmd == 'devices':
         return transport.devices()
     if cmd == 'flash-devices':
         return flash.devices()
     if cmd == 'flash':
-        return flash.write(a.image, a.port_path, a.sha256, a.confirm_erase)
+        return flash.write(a.image, a.port_path, a.sha256, a.confirm_erase, a.medium)
     if cmd == 'inspect':
         return flash.inspect_image(a.image)
     if cmd == 'pack':
@@ -184,6 +194,7 @@ def main():
                        'if test -e "$lun"; then f=$(cat "$lun") && test -z "$f" || { echo "eject first"; exit 1; }; fi')
             return link.shell('sync; (sleep 2; /bin/reboot_to_upgrade) </dev/null >/dev/null 2>&1 & :')
         if cmd == 'upload':
+            catalog.check_board(json.loads((a.project / 'app.json').read_text(encoding='utf8'))['name'], link.board)
             with tempfile.TemporaryDirectory() as tmp:
                 f = package(a.project, Path(tmp))
                 dst = '/tmp/' + f.name

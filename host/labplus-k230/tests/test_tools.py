@@ -80,6 +80,31 @@ class Tools(unittest.TestCase):
                 self.assertTrue(mcp.answer('tools/call',dict(name=name, arguments={'id':key}))['content'][0]['text'])
         self.assertTrue(mcp.answer('tools/call',dict(name='guide',arguments={'id':'../secret'}))['isError'])
 
+    def test_advanced(self):
+        for key in k230.catalog.ADVANCED:
+            self.assertIn(key, mcp.PAGES)
+            project = k230.catalog.scaffold(key, self.d/key)
+            self.assertTrue((project/'build.sh').is_file())
+            if key == 'yolo_ai_camera':
+                self.assertTrue((project.parent/'face_ai_camera/scanout.c').is_file())
+                self.assertTrue((project.parent/'tts_ai_camera/build.sh').is_file())
+            with self.assertRaises(FileExistsError):
+                k230.catalog.scaffold(key, self.d/key)
+        def example(file):
+            return mcp.answer('tools/call', dict(name='example', arguments={'id':'open_kws_ai_camera','file':file}))
+        for f in ('main.cc', 'commands.h', 'build.sh'):
+            self.assertIn(f, example('@list')['content'][0]['text'])
+            self.assertTrue(example(f)['content'][0]['text'])
+        self.assertTrue(example('../catalog.py')['isError'])
+
+    def test_board_guard(self):
+        for board in ('k230d-labplus-ai-camera_v4_sdcard', 'k230d-labplus-ai-camera_v4_emmc'):
+            k230.catalog.check_board('lp_yolo_v4', board)
+            with self.assertRaises(ValueError):
+                k230.catalog.check_board('lp_face', board)
+        with self.assertRaises(ValueError):
+            k230.catalog.check_board('lp_open_v4', 'k230_canmv_labplus_1956')
+
     def test_disk_busy(self):
         lun = self.d/'lun'
         lun.write_text(mgr.PART)
@@ -121,14 +146,35 @@ class Tools(unittest.TestCase):
             lines = sp.check_output([server['command'], *server['args']], input=payload, text=True)
             responses = [json.loads(line)['result'] for line in lines.splitlines()]
             self.assertEqual(len(responses), 4)
+            self.assertEqual(responses[0]['serverInfo']['version'], k230.catalog.VERSION)
+            for tool in responses[1]['tools']:
+                self.assertTrue(set(k230.catalog.ADVANCED) <= set(tool['inputSchema']['properties']['id']['enum']))
             self.assertIn('VideoCapture', str(responses[-1]))
+
+    def test_ai_camera(self):
+        from unittest.mock import Mock
+        link = Mock()
+        link.shell.return_value = 'CONF:k230d-labplus-ai-camera_v4_emmc'
+        k230.transport.identify(link)
+        self.assertEqual(mgr.usb_partition(link.shell.return_value), '/dev/mmcblk0p3')
+        link.shell.return_value = 'CONF:k230d-labplus-ai-camera_v4_sdcard'
+        k230.transport.identify(link)
+        self.assertEqual(mgr.usb_partition(link.shell.return_value), '/dev/mmcblk1p3')
+        link.shell.return_value += '-unknown'
+        with self.assertRaises(ValueError):
+            k230.transport.identify(link)
+        info = dict(sha256='test', image='camera.img', medium='SDCARD')
+        with patch.object(flash, 'inspect_image', return_value=info), patch.object(flash, 'devices') as devices:
+            with self.assertRaisesRegex(ValueError, 'medium'):
+                flash.write('camera.img','1-1','test',True)
+            devices.assert_not_called()
 
     def test_flash_guards(self):
         f = self.d/'bad.img'
         f.write_bytes(b'x')
         with self.assertRaises(ValueError):
             flash.inspect_image(f)
-        with patch.object(flash,'inspect_image',return_value={'sha256':'ok','image':'firmware.img'}), \
+        with patch.object(flash,'inspect_image',return_value={'sha256':'ok','image':'firmware.img','medium':'EMMC'}), \
              patch.object(flash,'devices',return_value=[{'port_path':'1-1'}]):
             for port,key,confirm in [('1-1','ok',False),('2-1','ok',True),('1-1','wrong',True)]:
                 with self.assertRaises(ValueError):

@@ -1,4 +1,4 @@
 interface:
-  display_name: "Labplus K230 1956"
-  short_description: "开发 1956 板的 Python 与 C/C++ 应用，连接设备、调试和烧录固件"
-  default_prompt: "使用 $labplus-k230 为 1956 编写应用并核对设备状态。"
+  display_name: "Labplus K230 1956 与 AI Camera V4"
+  short_description: "用 Python 和 C/C++ 开发视觉与语音应用，连接设备、调试和烧录固件"
+  default_prompt: "使用 $labplus-k230 按实测板型编写应用并核对设备状态。"

@@ -27,8 +27,12 @@ def devices():
 
 
 def identify(link):
-    check('CONF:k230_canmv_labplus_1956' in link.shell('cat /etc/version/release_version'),
-          'wrong board')
+    lines = link.shell('cat /etc/version/release_version').splitlines()
+    models = {x for x in lines if x.startswith('CONF:')}
+    check(models in ({'CONF:k230_canmv_labplus_1956'},
+                     {'CONF:k230d-labplus-ai-camera_v4_emmc'},
+                     {'CONF:k230d-labplus-ai-camera_v4_sdcard'}), 'wrong board')
+    link.board = next(iter(models))[5:]
 
 
 class ADB:
@@ -67,7 +71,7 @@ class CDC:
         import serial
         from serial.tools.list_ports import comports
         check(any(p.device == port and p.vid == 0x29f1 and p.pid in (0x106, 0x107, 0x108) for p in comports()),
-              'expected 1956 CDC port')
+              'expected Labplus K230 CDC port')
         self.io = serial.Serial(port, 115200, timeout=.08, write_timeout=10)
         self.login = False
         self.echo_changed = False

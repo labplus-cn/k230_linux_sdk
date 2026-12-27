@@ -1,11 +1,10 @@
 """Read-only MCP stdio service. No USB access, commands or arbitrary paths."""
 import json
-from pathlib import Path
+from catalog import ROOT, VERSION, EXAMPLES, ADVANCED, sources
 import sys
 
-ROOT = Path(__file__).resolve().parent
 PAGES = {p.stem: p for p in (ROOT / 'knowledge').glob('*.md')}
-EXAMPLES = {p.parent.name: p.parent for p in (ROOT / 'examples').glob('*/app.json')}
+PAGES.update({key: EXAMPLES[key] / 'README.md' for key in ADVANCED})
 
 
 def answer(method, p):
@@ -13,23 +12,32 @@ def answer(method, p):
         v = p.get('protocolVersion')
         versions = ('2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25')
         return dict(protocolVersion=v if v in versions else versions[-1], capabilities={'tools': {}},
-                    serverInfo={'name': 'labplus-k230', 'version': '0.1.0'})
+                    serverInfo={'name': 'labplus-k230', 'version': VERSION})
     if method == 'ping':
         return {}
     if method == 'tools/list':
-        return {'tools': [dict(name=name, description=desc,
+        tools = [dict(name=name, description=desc,
                          inputSchema={'type':'object','properties':{'id':{'type':'string','enum':sorted(src)}},
                                       'required':['id'], 'additionalProperties':False})
-                          for name, desc, src in [('guide','Labplus 1956 硬件、应用、MQTT 和 USB 指南',PAGES),
-                                                  ('example','1956 示例项目源码',EXAMPLES)]]}
+                          for name, desc, src in [('guide','Labplus 1956 和 AI Camera V4 硬件、AI 模型、语音、视觉、音频、MQTT、USB 和示例指南',PAGES),
+                                                  ('example','Labplus K230 示例源码，可用 file 选单个文件，@list 列目录',EXAMPLES)]]
+        tools[1]['inputSchema']['properties']['file'] = {'type': 'string'}
+        return {'tools': tools}
     if method == 'tools/call':
         key = p.get('arguments', {}).get('id')
-        if p['name'] == 'guide' and key in PAGES:
+        if p['name'] == 'guide' and key in PAGES and not PAGES[key].is_symlink():
             content = PAGES[key].read_text(encoding='utf8')
         elif p['name'] == 'example' and key in EXAMPLES:
-            content = '\n'.join(f.name + '\n' + f.read_text(encoding='utf8')
-                                for f in sorted(EXAMPLES[key].iterdir())
-                                if f.suffix in ('.py','.c','.cpp','.json','.txt') and not f.is_symlink())
+            files = {f.name: f for f in sources(key)}
+            filename = p['arguments'].get('file')
+            if filename == '@list':
+                content = '\n'.join(files)
+            elif filename is None:
+                content = '\n'.join(n + '\n' + f.read_text(encoding='utf8') for n, f in files.items())
+            elif filename in files:
+                content = files[filename].read_text(encoding='utf8')
+            else:
+                return {'isError': True, 'content': [{'type':'text','text':'unknown file'}]}
         else:
             return {'isError':True, 'content':[{'type':'text','text':'unknown topic'}]}
         return {'content':[{'type':'text','text':content}]}

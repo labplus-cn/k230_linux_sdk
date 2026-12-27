@@ -91,8 +91,9 @@ class FlashIntegration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/'test.img'
             path.write_bytes(b'placeholder')
+            info = dict(sha256='test', image=str(path), medium='EMMC')
             with patch.object(flash, 'devices',return_value=[dict(port_path='1-1')]), \
-                 patch.object(flash, 'inspect_image',return_value=dict(sha256='test', image=str(path))), \
+                 patch.object(flash, 'inspect_image',return_value=info), \
                  patch.object(main,'_setup_logging'), patch.object(main,'_wait_for_device_ready'), \
                  patch.object(main.api,'flash_addr_file_pairs') as writer:
                 flash.write(path,'1-1','test',True)
@@ -101,3 +102,6 @@ class FlashIntegration(unittest.TestCase):
                 self.assertTrue(opts['auto_reboot'])
                 self.assertEqual(opts['addr_filename_pairs'][0][0],0)
                 self.assertIn('EMMC',str(opts['media_type']).upper())
+                info['medium'] = 'SDCARD'
+                flash.write(path,'1-1','test',True,'SDCARD')
+                self.assertIn('SDCARD',str(writer.call_args.kwargs['media_type']).upper())
