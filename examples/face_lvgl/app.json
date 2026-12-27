@@ -1,0 +1,6 @@
+{
+  "name": "lp_face",
+  "runtime": "python",
+  "entry": "runner.py",
+  "assets": ["main.py", "led.py", "vision.py", "panel.py", "controller.py", "ui.so", "face_recognition.kmodel"]
+}

@@ -1,0 +1,4 @@
+*.kmodel
+*.so
+__pycache__/
+*.kapp

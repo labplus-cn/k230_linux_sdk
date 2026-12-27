@@ -1,0 +1,6 @@
+{
+  "name": "lp_music",
+  "runtime": "python",
+  "entry": "player.py",
+  "assets": ["deck.so", "library.py", "playback.py"]
+}
