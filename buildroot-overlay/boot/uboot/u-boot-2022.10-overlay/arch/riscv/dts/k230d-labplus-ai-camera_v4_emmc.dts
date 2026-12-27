@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: BSD-2-Clause
+#define LABPLUS_AI_CAMERA_EMMC
+#include "k230d-labplus-ai-camera-v4.dtsi"
+
+/ { model = "Labplus AI Camera V4 eMMC"; };
+
+&mmc0 {
+	status = "okay";
+	io_fixed_1v8;
+	rx_delay_line = <0x0d>;
+	tx_delay_line = <0x40>;
+};
+
+&mmc1 { status = "disabled"; };

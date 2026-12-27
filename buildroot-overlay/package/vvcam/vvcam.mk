@@ -16,7 +16,7 @@ VVCAM_DEPENDENCIES += libcamera
 endif
 VVCAM_SUPPORTS_IN_SOURCE_BUILD = NO
 
-ifeq ($(BR2_TARGET_UBOOT_BOARD_DEFCONFIG),"k230_canmv_labplus_1956")
+ifneq ($(filter k230_canmv_labplus_1956 k230d-labplus-ai-camera_v4_sdcard k230d-labplus-ai-camera_v4_emmc,$(call qstrip,$(BR2_TARGET_UBOOT_BOARD_DEFCONFIG))),)
 VVCAM_MODULE_MAKE_OPTS += VVCAM_PACKED_RGB=y
 VVCAM_CONF_OPTS += -DVVCAM_PACKED_RGB=ON
 else
@@ -77,6 +77,7 @@ define VVCAM_BUILD_DEB
 	$(call COPYFILE ,$(TARGET_DIR)/usr/sbin/umtprd,$(@D)/packaging/deb/usr/sbin/)
 	$(call COPYFILE ,$(TARGET_DIR)/usr/bin/adbd ,$(@D)/packaging/deb/usr/bin/)
 	$(call COPYFILE ,$(TARGET_DIR)/usr/lib/libcrypt.so.2 ,$(@D)/packaging/deb/usr/lib/riscv64-linux-gnu/)
+	mkdir -p $(BINARIES_DIR)/deb
 	dpkg -b  $(@D)/packaging/deb  $(BINARIES_DIR)/deb/$(call LOWERCASE, k230-$(PKG)).deb
 endef
 

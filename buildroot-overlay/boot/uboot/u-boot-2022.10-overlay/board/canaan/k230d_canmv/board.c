@@ -23,15 +23,21 @@
 #include <env_internal.h>
 #include <linux/delay.h>
 #include <mmc.h>
-// sysctl_boot_mode_e sysctl_boot_get_boot_mode(void)
-// {
-// 	return SYSCTL_BOOT_SDIO1;
-// }
+#ifdef CONFIG_LABPLUS_AI_CAMERA_EMMC
+sysctl_boot_mode_e sysctl_boot_get_boot_mode(void)
+{
+    return SYSCTL_BOOT_SDIO0;
+}
+#endif
 
 #ifdef CONFIG_BOARD_LATE_INIT
 int board_late_init(void)
 {
+#ifdef CONFIG_LABPLUS_AI_CAMERA_EMMC
+    env_set_ulong("mmc_boot_dev_num", 0);
+#else
     wifi_sdio0_rst();
+#endif
     return 0;
 }
 #endif

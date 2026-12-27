@@ -184,15 +184,23 @@ bool show_display(py::array_t<uint8_t> img_array, int x = 0, int y = 0) {
     int dst_stride = buffer->stride;
 
 
-    // 直接使用 BGR 图像
-    cv::Mat display_img = img;
-    cv::Mat rotated_img;
-
-    if (g_display->width < g_display->height) {
-        rotate90_clockwise_rvv_block(display_img, rotated_img, 64);
-        memcpy(dst_start, rotated_img.data, buffer->size);
+    cv::Mat rotated;
+    if (is_portrait) {
+        rotate90_clockwise_rvv_block(img, rotated, 64);
+    }
+    const cv::Mat& frame = is_portrait ? rotated : img;
+    // A 368-pixel panel has 1104 active bytes per row. DRM may pad
+    // the pitch and page-align the allocation independently of the image.
+    const size_t row_bytes = frame.cols * frame.elemSize();
+    if (row_bytes > static_cast<size_t>(dst_stride) ||
+        static_cast<size_t>(dst_stride) * frame.rows > buffer->size) {
+        throw py::value_error("Frame exceeds the DRM buffer");
+    }
+    if (frame.isContinuous() && row_bytes == static_cast<size_t>(dst_stride)) {
+        memcpy(dst_start, frame.data, row_bytes * frame.rows);
     } else {
-        memcpy(dst_start, display_img.data, buffer->size);
+        for (int row = 0; row < frame.rows; ++row)
+            memcpy(dst_start + row * dst_stride, frame.ptr(row), row_bytes);
     }
 
     thead_csi_dcache_clean_invalid_range(dst_start, buffer->size);

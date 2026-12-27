@@ -1,0 +1,127 @@
+#!/bin/sh
+# USB0 composite gadget: ADB + MTP + CDC ACM + USB mass storage.
+
+g1=/sys/kernel/config/usb_gadget/g1
+udc=91500000.usb
+
+# Export only the dedicated partition. Linux must not mount it concurrently.
+disk=/dev/@DEVICE@p3
+msc=mass_storage.usb0
+
+add_disk() {
+    [ ! -f /first_boot_flag ] && [ -b "$disk" ] || return 1
+    [ "$(cat /sys/class/block/@DEVICE@p3/start)" = 4456448 ] || return 1
+    [ "$(cat /sys/class/block/@DEVICE@p3/size)" = @SECTORS@ ] || return 1
+    if grep -q '^/dev/@DEVICE@p3 ' /proc/mounts; then
+        return 1
+    fi
+    modprobe usb_f_mass_storage || return 1
+    mkdir "functions/$msc" || return 1
+    echo 1 > "functions/$msc/lun.0/removable" &&
+    echo "$disk" > "functions/$msc/lun.0/file" &&
+    ln -s "$g1/functions/$msc" "configs/c.1/$msc"
+}
+
+remove_disk() {
+    rm -f "$g1/configs/c.1/$msc"
+    if [ -d "$g1/functions/$msc" ]; then
+        rmdir "$g1/functions/$msc"
+    fi
+}
+
+start() {
+    modprobe libcomposite || return 1
+    modprobe usb_f_acm || return 1
+    modprobe usb_f_fs
+    mkdir -p /sys/kernel/config
+    mount -t configfs none /sys/kernel/config 2>/dev/null || true
+    [ -d "$g1" ] && return 0
+    mkdir "$g1" || return 1
+    cd "$g1" || return 1
+
+    echo 0x29F1 > idVendor
+    echo 0x0107 > idProduct
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    # Composite device with interface association descriptors for Windows.
+    echo 0xef > bDeviceClass
+    echo 0x02 > bDeviceSubClass
+    echo 0x01 > bDeviceProtocol
+    mkdir strings/0x409
+    echo "@PREFIX@$(cat /sys/class/block/@DEVICE@/device/serial | cut -c3-10)" > strings/0x409/serialnumber
+    echo Canaan > strings/0x409/manufacturer
+    echo 'K230D Labplus AI Camera V4' > strings/0x409/product
+    mkdir -p configs/c.1/strings/0x409
+    echo 'ADB MTP CDC ACM' > configs/c.1/strings/0x409/configuration
+    echo 250 > configs/c.1/MaxPower
+
+    mkdir -p functions/ffs.mtp
+    ln -s "$g1"/functions/ffs.mtp configs/c.1/ffs.mtp
+    mkdir -p /dev/usb-ffs/mtp
+    mount -t functionfs mtp /dev/usb-ffs/mtp 2>/dev/null || true
+    mkdir -p functions/ffs.adb
+    ln -s "$g1"/functions/ffs.adb configs/c.1/ffs.adb
+    mkdir -p /dev/usb-ffs/adb
+    mount -o uid=2000,gid=2000 -t functionfs adb /dev/usb-ffs/adb 2>/dev/null || true
+
+    mkdir functions/acm.usb0 || return 1
+    ln -s "$g1/functions/acm.usb0" configs/c.1/acm.usb0 || return 1
+
+    if add_disk; then
+        echo 0x0108 > idProduct
+        echo 'ADB MTP CDC ACM Mass Storage' > configs/c.1/strings/0x409/configuration
+    else
+        echo 'USB disk unavailable, keeping ADB, MTP and ACM'
+        remove_disk
+    fi
+
+    cd /root || return 1
+    adbd &
+    umtprd &
+    attempts=0
+    while [ "$attempts" -lt 8 ]; do
+        sleep 1
+        if [ -e "/sys/class/udc/$udc" ] && echo "$udc" > "$g1/UDC"; then
+            echo "Bound $udc with $(ls "$g1/configs/c.1")"
+            return 0
+        fi
+        attempts=$((attempts + 1))
+    done
+
+    if [ -L "$g1/configs/c.1/$msc" ]; then
+        remove_disk
+        echo 0x0107 > "$g1/idProduct"
+        echo 'ADB MTP CDC ACM' > "$g1/configs/c.1/strings/0x409/configuration"
+        if echo "$udc" > "$g1/UDC"; then
+            echo "Bound $udc without mass storage"
+            return 0
+        fi
+    fi
+
+    # Unready FunctionFS descriptors can block the entire configuration.
+    echo "Composite bind failed, trying CDC ACM alone"
+    rm -f "$g1/configs/c.1/ffs.adb" "$g1/configs/c.1/ffs.mtp"
+    killall adbd umtprd 2>/dev/null || true
+    echo 0x0106 > "$g1/idProduct"
+    echo 'CDC ACM' > "$g1/configs/c.1/strings/0x409/configuration"
+    echo "$udc" > "$g1/UDC" || return 1
+    echo "Bound $udc with CDC ACM only"
+}
+
+stop() {
+    killall adbd umtprd 2>/dev/null || true
+    [ -e "$g1/UDC" ] && echo '' > "$g1/UDC" 2>/dev/null || true
+    rm -f "$g1/configs/c.1/ffs.adb" "$g1/configs/c.1/ffs.mtp" "$g1/configs/c.1/acm.usb0"
+    remove_disk
+    umount /dev/usb-ffs/adb /dev/usb-ffs/mtp 2>/dev/null || true
+    rmdir "$g1/functions/ffs.adb" "$g1/functions/ffs.mtp" "$g1/functions/acm.usb0" 2>/dev/null || true
+    rmdir "$g1/configs/c.1/strings/0x409" "$g1/configs/c.1" "$g1/strings/0x409" 2>/dev/null || true
+    cd / && rmdir "$g1" 2>/dev/null || true
+}
+
+case "${1:-}" in
+    start) start > /run/usb-gadget.log 2>&1 ;;
+    stop) stop ;;
+    restart|reload) stop; start > /run/usb-gadget.log 2>&1 ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 2 ;;
+esac

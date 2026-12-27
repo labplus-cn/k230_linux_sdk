@@ -1,5 +1,10 @@
 if TARGET_K230D_CANMV
 
+config LABPLUS_AI_CAMERA_EMMC
+	bool "Labplus AI Camera V4 with eMMC on MMC0"
+	help
+	  Boot from MMC0 and do not toggle its reset line as a Wi-Fi GPIO.
+
 config SYS_CPU
 	default "k230"
     

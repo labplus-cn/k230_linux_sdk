@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: BSD-2-Clause
+#include "k230d-labplus-ai-camera-v4.dtsi"
+
+/ { model = "Labplus AI Camera V4 SD"; };
+
+&mmc0 { status = "okay"; };
+&mmc1 { status = "okay"; };

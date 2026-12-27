@@ -1,0 +1,341 @@
+diff --git a/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera-v4.dtsi b/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera-v4.dtsi
+new file mode 100644
+--- /dev/null
++++ b/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera-v4.dtsi
+@@ -0,0 +1,142 @@
++// SPDX-License-Identifier: GPL-2.0 OR MIT
++/*
++ * Copyright (C) 2024 Yangyu Chen <cyy@cyyself.name>
++ */
++
++#include "k230.dtsi"
++#include "display-st7701-368x552.dtsi"
++
++/ {
++	compatible = "labplus,k230d-ai-camera-v4", "canaan,canmv-k230d", "canaan,kendryte-k230";
++
++	aliases {
++		serial1 = &uart1;
++		serial2 = &uart2;
++		i2c0 = &i2c0;
++		mmc0 = &mmc_sd0;
++		mmc1 = &mmc_sd1;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	ddr: memory@0 {
++		device_type = "memory";
++		reg = <0x0 0x0 0x0 0x08000000>;
++	};
++
++	sound {
++		status                      = "okay";
++		compatible                  = "canaan,k230-audio-inno";
++		canaan,model                = "K230_I2S_INNO";
++		canaan,k230-i2s-controller  = <&i2s>;
++		canaan,k230-audio-codec     = <&inno_codec>;
++	};
++
++};
++
++
++&uart0 { status = "okay"; };
++&uart1 { status = "okay"; };
++&uart2 { status = "okay"; };
++
++&usb0 {
++	g-tx-fifo-size = <512 768 256 256 64 64>;
++	dr_mode = "peripheral";
++	status = "okay";
++};
++
++&usb1 { status = "disabled"; };
++
++&i2c0 {
++	status = "okay";
++	pinctrl-names = "default";
++	pinctrl-0 = <&cam_i2c_idle_pins &cam_i2c_pins>;
++};
++
++&lcd {
++	/* The universal driver drives reset high, low, high. */
++	dsi_reset-gpios = <&gpio1_ports 5 GPIO_ACTIVE_HIGH>;
++	backlight_gpio-gpios = <&gpio1_ports 4 GPIO_ACTIVE_HIGH>;
++};
++
++&iomux {
++	/* Disconnect the default I2C0 route before using IO48/49. */
++	cam_i2c_idle_pins: cam-i2c-idle-pins {
++		pins = K230_IO32, K230_IO33;
++		function = K230_IO32_GPIO32;
++		input-disable;
++		output-disable;
++	};
++	cam_i2c_pins: cam-i2c-pins {
++		pins = K230_IO48, K230_IO49;
++		function = K230_IO48_I2C0_SCL;
++		bias-pull-up;
++	};
++	cam2_mclk_pins: cam-mclk-pins {
++		pins = K230_IO13;
++		function = K230_IO13_M_CLK1;
++	};
++	cam2_rst_pins: cam-reset-pins {
++		pins = K230_IO62;
++		function = K230_IO62_GPIO62;
++	};
++};
++
++&mipi0 {
++	/* CSI2 -> logical slot0 */
++	id = <2>;
++	reg = <0x0 0x9000a800 0x0 0x800>;
++	interrupts = <121 IRQ_TYPE_LEVEL_HIGH>;
++	resets = <&sysctl_reset K230_RESET_CSI2_REG_OFFSET K230_RESET_CSI2_TYPE
++			  K230_RESET_CSI2_DONE_BIT K230_RESET_CSI2_ASSERT_BIT>,
++		 <&sysctl_reset K230_RESET_M2_REG_OFFSET K230_RESET_M2_TYPE
++			  K230_RESET_M2_DONE_BIT K230_RESET_M2_ASSERT_BIT>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&cam2_mclk_pins &cam2_rst_pins>;
++	status = "okay";
++};
++
++&mipi1 { status = "disabled"; };
++&mipi2 { status = "disabled"; };
++
++/ {
++	cameras {
++		compatible = "simple-bus";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++				isp_mipi0_in: endpoint {
++					remote-endpoint = <&cam0_out>;
++				};
++			};
++		};
++
++		cam_port0: camera-port@0 {
++			reg = <0>;
++			compatible = "canaan,k230-camera-port";
++			canaan,csi-id = <2>;
++			canaan,sensor-candidates = "bf3238";
++			i2c-bus = <&i2c0>;
++			canaan,mclk-id = <0>; /* IO13 M_CLK1, zero-based clock index */
++			canaan,mclk-chip-clk = <1>;
++			reset-gpios = <&gpio1_ports 30 GPIO_ACTIVE_LOW>;
++			canaan,default-mode = <0>;
++			status = "okay";
++
++			port {
++				cam0_out: endpoint {
++					remote-endpoint = <&isp_mipi0_in>;
++					data-lanes = <1>;
++				};
++			};
++		};
++	};
++};
+diff --git a/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera_v4_sdcard.dts b/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera_v4_sdcard.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera_v4_sdcard.dts
+@@ -0,0 +1,32 @@
++// SPDX-License-Identifier: GPL-2.0 OR MIT
++#include "k230d-labplus-ai-camera-v4.dtsi"
++
++/ {
++	model = "Labplus K230D AI Camera V4 SD";
++
++	chosen {
++		bootargs = "root=/dev/mmcblk1p2 rootwait rw rootfstype=ext4 console=ttyS0,115200 earlycon=sbi";
++	};
++};
++
++/* MMC0 is the soldered RTL8189FTV, MMC1 is the removable boot card. */
++&mmc_sd0 {
++	status = "okay";
++	bus-width = <4>;
++	max-frequency = <50000000>;
++	no-1-8-v;
++	no-mmc;
++	no-sd;
++	non-removable;
++	cap-sd-highspeed;
++	mshc_ctrl_r = <0>;
++};
++
++&mmc_sd1 {
++	status = "okay";
++	no-1-8-v;
++	no-sdio;
++	no-mmc;
++	cap-sd-highspeed;
++	mshc_ctrl_r = <0>;
++};
+diff --git a/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera_v4_emmc.dts b/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera_v4_emmc.dts
+new file mode 100644
+--- /dev/null
++++ b/arch/riscv/boot/dts/canaan/k230d-labplus-ai-camera_v4_emmc.dts
+@@ -0,0 +1,28 @@
++// SPDX-License-Identifier: GPL-2.0 OR MIT
++#include "k230d-labplus-ai-camera-v4.dtsi"
++
++/ {
++	model = "Labplus K230D AI Camera V4 eMMC";
++
++	chosen {
++		bootargs = "root=/dev/mmcblk0p2 rootwait rw rootfstype=ext4 console=ttyS0,115200 earlycon=sbi";
++	};
++};
++
++&mmc_sd0 {
++	status = "okay";
++	is_emmc;
++	non-removable;
++	no-sdio;
++	no-sd;
++	bus-width = <8>;
++	max-frequency = <50000000>;
++	io_fixed_1v8;
++	cap-mmc-highspeed;
++	rx_delay_line = <0x0d>;
++	tx_delay_line = <0x40>;
++	clocks = <&sd0_cclk_gate>, <&sd0_cclk_gate>;
++	clock-names = "core", "bus";
++};
++
++&mmc_sd1 { status = "disabled"; };
+diff --git a/arch/riscv/boot/dts/canaan/display-st7701-368x552.dtsi b/arch/riscv/boot/dts/canaan/display-st7701-368x552.dtsi
+new file mode 100644
+--- /dev/null
++++ b/arch/riscv/boot/dts/canaan/display-st7701-368x552.dtsi
+@@ -0,0 +1,119 @@
++// SPDX-License-Identifier: GPL-2.0
++/* Copyright (c) 2026, Canaan Bright Sight Co., Ltd
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions are met:
++ * 1. Redistributions of source code must retain the above copyright
++ * notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ * notice, this list of conditions and the following disclaimer in the
++ * documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
++ * CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
++ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
++ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
++ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
++ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++ * NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++/* CanMV mipi_st7701.c: st7701_368x552_init */
++&vo {
++	vth_line = <10>;
++};
++
++&dsi {
++	ports {
++		port@1 {
++			reg = <1>;
++			dsi_out_st7701: endpoint {
++				remote-endpoint = <&st7701_in>;
++			};
++		};
++	};
++
++	lcd: panel@0 {
++		compatible = "canaan,universal";
++		reg = <0>;
++
++		panel-width-mm = <368>;
++		panel-height-mm = <552>;
++		panel-dsi-lane = <2>;
++
++		panel-init-sequence = [
++			39 00 06 ff 77 01 00 00 13
++			15 00 02 ef 08
++			39 00 06 ff 77 01 00 00 10
++			39 00 03 c0 44 00
++			39 00 03 c1 0b 02
++			39 00 03 c2 07 1f
++			15 00 02 cc 10
++			39 00 11 b0 0f 1e 25 0d 11 06 12 08 08 2a 05 12 10 2b 32 1f
++			39 00 11 b1 0f 1e 25 0d 11 05 12 08 08 2b 05 12 10 2b 32 1f
++			39 00 06 ff 77 01 00 00 11
++			15 00 02 b0 35
++			15 00 02 b1 45
++			15 00 02 b2 87
++			15 00 02 b3 80
++			15 00 02 b5 49
++			15 00 02 b7 85
++			15 00 02 b8 11
++			15 00 02 bb 03
++			15 00 02 c0 07
++			15 00 02 c1 78
++			15 00 02 c2 78
++			15 64 02 d0 88
++			39 00 04 e0 00 00 02
++			39 00 0c e1 03 30 07 30 02 30 06 30 00 44 44
++			39 00 0c e2 00 00 00 00 00 00 00 00 00 00 00
++			39 00 05 e3 00 00 22 00
++			39 00 03 e4 22 00
++			39 00 11 e5 0a 34 30 e0 08 32 30 e0 00 00 00 00 00 00 00 00
++			39 00 05 e6 00 00 22 00
++			39 00 03 e7 22 00
++			39 00 11 e8 09 33 30 e0 07 31 30 e0 00 00 00 00 00 00 00 00
++			39 00 08 eb 00 01 10 10 11 00 00
++			39 00 11 ed ff ff f0 45 ba 2f ff ff ff ff f2 ab 54 0f ff ff
++			39 00 07 ef 08 08 08 45 3f 54
++			39 00 06 ff 77 01 00 00 13
++			39 00 03 e8 00 0e
++			15 78 02 11 00
++			39 0a 03 e8 00 0c
++			39 00 03 e8 00 00
++			39 00 06 ff 77 01 00 00 00
++			15 32 02 29 00
++		];
++
++		display-timings {
++			timing-0 {
++				clock-frequency = <17640000>;
++				hactive = <368>;
++				vactive = <552>;
++				hfront-porch = <20>;
++				hback-porch = <20>;
++				hsync-len = <12>;
++				vfront-porch = <49>;
++				vback-porch = <49>;
++				vsync-len = <50>;
++			};
++		};
++
++		ports {
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			port@0 {
++				reg = <0>;
++				st7701_in: endpoint {
++					remote-endpoint = <&dsi_out_st7701>;
++				};
++			};
++		};
++	};
++};

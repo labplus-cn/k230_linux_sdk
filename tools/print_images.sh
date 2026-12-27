@@ -10,6 +10,10 @@ declare -A image_map=(
 	[BR2_CANAAN_GEN_SPI_NOR_IMG]="sysimage-spinor32m.img.gz"
 )
 
+if grep -q '^BR2_TARGET_UBOOT_BOARD_DEFCONFIG="k230d-labplus-ai-camera_v4_emmc"$' "$config_file"; then
+	image_map[BR2_CANAAN_GEN_MMC_IMG]="sysimage-emmc.img.gz"
+fi
+
 for config_option in "${!image_map[@]}"; do
 	image_name="${image_map[${config_option}]}"
 	if grep -q "^${config_option}=y$" "${config_file}" && [ -f "${images_dir}/${image_name}" ]; then

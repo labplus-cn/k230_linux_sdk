@@ -10,7 +10,8 @@ GENIMAGE_CFG_NOR=$(dirname $(realpath "$0"))/genimage_cfg/genimage_nor.cfg
 GEN_KDIMG_PY=$(dirname $(realpath "$0"))/scripts/gen_kdimg.py
 env_dir=$(dirname $(realpath "$0"))/env
 CONF=$(basename ${BASE_DIR})
-if [ "$CONF" = k230_canmv_labplus_1956_defconfig ]; then
+if [ "$CONF" = k230d-labplus-ai-camera_v4_emmc_defconfig ] ||
+   [ "$CONF" = k230_canmv_labplus_1956_defconfig ] || [ "$CONF" = k230d-labplus-ai-camera_v4_sdcard_defconfig ]; then
     GENIMAGE_CFG_SD="$K230_SDK_ROOT/buildroot-overlay/board/canaan/k230-canmv-labplus-1956/genimage.cfg"
 fi
 
@@ -250,6 +251,10 @@ gen_env_bin()
 
 	cd  "${BINARIES_DIR}/";
 	local default_env_file=${env_dir}/default.env;
+	if [ "$CONF" = k230d-labplus-ai-camera_v4_emmc_defconfig ]; then
+		default_env_file="${BINARIES_DIR}/uboot/ai-camera-emmc.env"
+		sed 's/^mmc_boot_dev_num=.*/mmc_boot_dev_num=0/' "${env_dir}/default.env" > "$default_env_file"
+	fi
 	local nand_default_env_file=${env_dir}/default_nand.env;
 	local nor_default_env_file=${env_dir}/default_nor.env;
 
@@ -505,7 +510,12 @@ gen_sys_img()
 {
 	rm -rf ${BINARIES_DIR}/*.img.gz  ${BINARIES_DIR}/sysimage*.img  ${BINARIES_DIR}/sysimage*.kdimg  ${BINARIES_DIR}/sysimage*.kdimg.gz;
 	if grep -q "^BR2_CANAAN_GEN_MMC_IMG=y$" ${BR2_CONFIG}; then
-		gen_image ${GENIMAGE_CFG_SD}   sysimage-sdcard.img
+		if [ "$CONF" = k230d-labplus-ai-camera_v4_emmc_defconfig ]; then
+			sed 's/sysimage-sdcard.img/sysimage-emmc.img/' "${GENIMAGE_CFG_SD}" > "${BINARIES_DIR}/genimage-emmc.cfg"
+			gen_image "${BINARIES_DIR}/genimage-emmc.cfg" sysimage-emmc.img
+		else
+			gen_image ${GENIMAGE_CFG_SD} sysimage-sdcard.img
+		fi
 	fi
 	rm -rf ${TARGET_DIR}/../target_*;
 
