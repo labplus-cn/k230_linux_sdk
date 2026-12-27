@@ -386,9 +386,9 @@ int demo_args_parse(int argc, char **argv, const struct demo_args_spec *spec, st
             }
             if (ch == 'f') {
                 if (strcmp(optarg, "nv12") && strcmp(optarg, "nv16") &&
-                    strcmp(optarg, "bgr24") && strcmp(optarg, "bg3p") &&
+                    strcmp(optarg, "bgr24") && strcmp(optarg, "rgb24") && strcmp(optarg, "bg3p") &&
                     strcmp(optarg, "raw")) {
-                    die("-f 只接受 nv12、nv16、bgr24、bg3p、raw");
+                    die("-f 只接受 nv12、nv16、bgr24、rgb24、bg3p、raw");
                     return -1;
                 }
                 snprintf(out->format, sizeof(out->format), "%s", optarg);

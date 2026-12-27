@@ -160,7 +160,12 @@ static uint32_t v4l2_to_drm(uint32_t fourcc) {
         case V4L2_PIX_FMT_NV16: return DRM_FORMAT_NV16;
         case V4L2_PIX_FMT_NV61: return DRM_FORMAT_NV61;
         case V4L2_PIX_FMT_BGR24: return DRM_FORMAT_BGR888;
+#ifdef VVCAM_PACKED_RGB
+        /* DRM names describe the little-endian word, V4L2 names the bytes. */
+        case V4L2_PIX_FMT_RGB24: return DRM_FORMAT_BGR888;
+#else
         case V4L2_PIX_FMT_RGB24: return DRM_FORMAT_RGB888;
+#endif
         case V4L2_PIX_FMT_YUYV: return DRM_FORMAT_YUYV;
         default:
             pr(

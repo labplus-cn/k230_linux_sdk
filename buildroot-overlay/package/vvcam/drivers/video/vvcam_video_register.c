@@ -94,7 +94,13 @@ static struct vvcam_video_fmt_info vvcam_formats_info[] = {
         .mbus      = MEDIA_BUS_FMT_YUYV8_1X16,
     },
     {
+        /* Keep the ISP server's internal bus code. The 1956 MI writes
+         * R, G, B bytes, so userspace must negotiate RGB24. */
+#ifdef VVCAM_PACKED_RGB
+        .fourcc    = V4L2_PIX_FMT_RGB24,
+#else
         .fourcc    = V4L2_PIX_FMT_BGR24,
+#endif
         .mbus      = MEDIA_BUS_FMT_BGR888_1X24,
     },
     {
@@ -482,7 +488,9 @@ static int vvcam_videoc_try_fmt_vid_cap(struct file *file, void *priv,
     sd_fmt.pad = pad->index;
     sd_fmt.which = V4L2_SUBDEV_FORMAT_TRY;
 
-    vvcam_video_vfmt_to_mfmt(f, &sd_fmt);
+    ret = vvcam_video_vfmt_to_mfmt(f, &sd_fmt);
+    if (ret)
+        return ret;
     ret = v4l2_subdev_call(subdev, pad, set_fmt, &sd_state, &sd_fmt);
     if (ret) {
         return ret;
@@ -525,7 +533,9 @@ static int vvcam_videoc_s_fmt_vid_cap(struct file *file, void *priv,
     sd_fmt.pad = pad->index;
     sd_fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
 
-    vvcam_video_vfmt_to_mfmt(f, &sd_fmt);
+    ret = vvcam_video_vfmt_to_mfmt(f, &sd_fmt);
+    if (ret)
+        return ret;
 
     ret = v4l2_subdev_call(subdev, pad, set_fmt, &sd_state, &sd_fmt);
     if (ret) {

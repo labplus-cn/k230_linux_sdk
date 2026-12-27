@@ -1,0 +1,9 @@
+#!/bin/sh
+# K230 INNO maps PCM value 39 to 0 dB, in steps of 3 dB.
+case "$1" in
+    start|restart)
+        amixer -q -c K230I2SINNO cset name='PCM Playback Volume' 33
+        ;;
+    stop) ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

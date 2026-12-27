@@ -49,6 +49,11 @@
 	status = "okay";
 };
 &mmc_sd0{
+	is_emmc;
+	non-removable;
+	no-sdio;
+	no-sd;
+	max-frequency = <50000000>;
 	status = "okay";
 	no-1-8-v;
 	cap-sd-highspeed;
@@ -64,6 +69,9 @@
 	mshc_ctrl_r = <0x00>;
 };
 &usb0 {
+	/* Four 512-byte bulk IN endpoints for MTP, ADB, ACM and storage. */
+	g-tx-fifo-size = <512 768 256 256 64 64>;
+	dr_mode = "peripheral";
 	status = "okay";
 };
 &usb1 {
@@ -94,18 +102,9 @@
 			  K230_RESET_CSI2_DONE_BIT K230_RESET_CSI2_ASSERT_BIT>,
 		 <&sysctl_reset K230_RESET_M2_REG_OFFSET K230_RESET_M2_TYPE
 			  K230_RESET_M2_DONE_BIT K230_RESET_M2_ASSERT_BIT>;
-	reset-gpios = <&gpio0_ports 14 GPIO_ACTIVE_LOW>; /* CSI2 reset, GPIO14, active low */
 	pinctrl-names = "default";
 	pinctrl-0 = <&cam2_mclk_pins &cam2_rst_pins>;
 	status = "okay";
-};
-
-&v4l2isp {
-	dev0-sensor-name = "bf3238";
-	dev0-sensor-mode = <0>;
-	dev0-sensor-i2c-bus = <4>; /* CSI2 */
-	dev0-sensor-mclk-id = <1>; /* MCLK1 / GPIO13 */
-	dev0-sensor-use-chip-clk = <1>;
 };
 
 &i2c3
@@ -179,4 +178,44 @@
 	status = "okay";
 	pinctrl-names = "default";
     pinctrl-0 = <&i2c2_pins>;
+};
+
+/ {
+	cameras {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				isp_mipi0_in: endpoint {
+					remote-endpoint = <&cam0_out>;
+				};
+			};
+		};
+
+		cam_port0: camera-port@0 {
+			reg = <0>;
+			compatible = "canaan,k230-camera-port";
+			canaan,csi-id = <2>;
+			canaan,sensor-candidates = "bf3238";
+			i2c-bus = <&i2c4>;
+			canaan,mclk-id = <0>; /* IO13 M_CLK1, zero-based clock index */
+			canaan,mclk-chip-clk = <1>;
+			reset-gpios = <&gpio0_ports 14 GPIO_ACTIVE_LOW>;
+			canaan,default-mode = <0>;
+			status = "okay";
+
+			port {
+				cam0_out: endpoint {
+					remote-endpoint = <&isp_mipi0_in>;
+					data-lanes = <1>;
+				};
+			};
+		};
+	};
 };

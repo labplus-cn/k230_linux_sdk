@@ -4,6 +4,11 @@ set(CMAKE_BUILD_TYPE Debug)
 
 project(vvcam)
 
+option(VVCAM_PACKED_RGB "ISP writes packed pixels in RGB byte order" OFF)
+if(VVCAM_PACKED_RGB)
+    add_definitions(-DVVCAM_PACKED_RGB)
+endif()
+
 add_subdirectory(apps/v4l2-drm)
 add_subdirectory(apps/old)
 

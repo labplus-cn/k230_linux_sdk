@@ -1,0 +1,213 @@
+#!/usr/bin/python3
+"""1956 MQTT service control. Run as root from the board or via k230.py."""
+import argparse
+import fcntl
+import getpass
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+HOME = Path('/etc/mosquitto')
+CONF = HOME / 'mosquitto.conf'
+PASS = HOME / 'passwords'
+AUTO = HOME / 'autostart'
+DB = Path('/opt/mosquitto/data')
+PID = Path('/run/lp-mqtt.pid')
+LOG = Path('/run/lp-mqtt.log')
+BROKER = '/usr/sbin/mosquitto'
+ADDR = {'local':'127.0.0.1', 'lan':'0.0.0.0'}
+
+
+def atomic(path, data, mode=0o600):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(data)
+            f.flush()
+            if path == PASS:
+                user = pwd.getpwnam('mosquitto')
+                os.fchown(f.fileno(), user.pw_uid, user.pw_gid)
+            os.fchmod(f.fileno(), mode)
+            os.fsync(f.fileno())
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def process():
+    try:
+        n = int(PID.read_text())
+        if n > 1 and os.readlink('/proc/%d/exe' % n) == BROKER:
+            return n
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def wait_for(check):
+    for _ in range(100):
+        if check():
+            return True
+        time.sleep(.05)
+    return False
+
+
+def stop():
+    pid = process()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        if not wait_for(lambda: process() != pid):
+            raise RuntimeError('Broker is still saving its database')
+    PID.unlink(missing_ok=True)
+
+
+def listener():
+    match = re.search(r'^listener ([0-9]+) (127[.]0[.]0[.]1|0[.]0[.]0[.]0)$',
+                      CONF.read_text(), re.MULTILINE)
+    if not match:
+        raise ValueError('Missing 1956 listener')
+    return int(match[1]), ('local' if match[2]==ADDR['local'] else 'lan')
+
+
+def start():
+    if process():
+        return
+    if not users():
+        raise ValueError('Create a user first: lp-mqtt set-user NAME')
+    port, _ = listener()
+    user = pwd.getpwnam('mosquitto')
+    DB.parent.mkdir(exist_ok=True)
+    os.chown(DB.parent, 0, user.pw_gid)
+    DB.parent.chmod(0o750)
+    DB.mkdir(exist_ok=True)
+    os.chown(DB, user.pw_uid, user.pw_gid)
+    DB.chmod(0o700)
+    with LOG.open('wb') as log:
+        p = subprocess.Popen([BROKER, '-c', str(CONF)], stdin=subprocess.DEVNULL,
+                             stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    def ready():
+        if p.poll() is not None:
+            raise RuntimeError('Broker failed to start, see /run/lp-mqtt.log')
+        try:
+            with socket.create_connection(('127.0.0.1',port), timeout=.2):
+                return True
+        except OSError:
+            return False
+    try:
+        if not wait_for(ready):
+            raise RuntimeError('Broker did not become ready')
+        time.sleep(.1)
+        if p.poll() is not None:
+            raise RuntimeError('Broker exited, see /run/lp-mqtt.log')
+        atomic(PID, str(p.pid).encode())
+    except Exception:
+        if p.poll() is None:
+            p.terminate()
+        raise
+
+
+def users():
+    if not PASS.exists():
+        return []
+    return [row.split(':',1)[0] for row in PASS.read_text().splitlines() if ':' in row]
+
+
+def account(name, delete):
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,47}',name):
+        raise ValueError('Invalid MQTT username')
+    if delete and name not in users():
+        raise ValueError('Unknown user')
+    lines = PASS.read_bytes().splitlines() if PASS.exists() else []
+    lines = [line for line in lines if not line.startswith(name.encode()+b':')]
+    if not delete:
+        pw = getpass.getpass() if sys.stdin.isatty() else sys.stdin.readline().rstrip('\r\n')
+        if len(pw) < 6 or len(pw.encode()) > 128 or any(x in pw for x in '\0\r\n'):
+            raise ValueError('Password must be at least 6 characters, at most 128 bytes without line breaks')
+        with tempfile.TemporaryDirectory(dir='/run') as tmp:
+            path = Path(tmp)/'entry'
+            subprocess.run(['mosquitto_passwd','-c','-I','10000',str(path),name],
+                           input=(pw+'\n').encode()*2, check=True, stdout=subprocess.DEVNULL)
+            entry = path.read_bytes().strip()
+            if not entry.startswith(name.encode()+b':$7$'):
+                raise ValueError('Unexpected password format')
+            lines.append(entry)
+    was_running = bool(process())
+    atomic(PASS, b''.join(line+b'\n' for line in lines), 0o400)
+    if not lines:
+        AUTO.unlink(missing_ok=True)
+    if was_running:
+        stop()
+        if lines:
+            start()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest='cmd', required=True)
+    for action in ('start','stop','restart','status'):
+        sub.add_parser(action)
+    for action in ('set-user','del-user'):
+        sub.add_parser(action).add_argument('user')
+    sub.add_parser('port').add_argument('number',type=int)
+    sub.add_parser('listen').add_argument('scope',choices=list(ADDR))
+    sub.add_parser('autostart').add_argument('mode',choices=['on','off'])
+    a = parser.parse_args()
+    cfg = CONF.read_text()
+    port, current = listener()
+    if a.cmd in ('set-user','del-user'):
+        account(a.user,a.cmd=='del-user')
+    elif a.cmd in ('listen','port'):
+        new_port = getattr(a,'number',port)
+        new_scope = getattr(a,'scope',current)
+        if not 1024 <= new_port <= 65535:
+            raise ValueError('Port must be 1024-65535')
+        if (port,current)!=(new_port,new_scope):
+            new_cfg = cfg.replace(f'listener {port} {ADDR[current]}',
+                                  f'listener {new_port} {ADDR[new_scope]}')
+            live = bool(process())
+            if live:
+                stop()
+            try:
+                atomic(CONF,new_cfg.encode(),0o644)
+                if live:
+                    start()
+            except Exception:
+                atomic(CONF,cfg.encode(),0o644)
+                if live:
+                    start()
+                raise
+            port,current = new_port,new_scope
+    elif a.cmd=='autostart':
+        if a.mode=='on':
+            if not users():
+                raise ValueError('Create a user before enabling autostart')
+            atomic(AUTO,b'on\n')
+        else:
+            AUTO.unlink(missing_ok=True)
+    elif a.cmd in ('start','stop','restart'):
+        if a.cmd!='start':
+            stop()
+        if a.cmd!='stop':
+            start()
+    pid = process()
+    print(json.dumps(dict(running=bool(pid),pid=pid,autostart=AUTO.exists(),
+                          scope=current,listener=ADDR[current],port=port,
+                          users=users(),persistence=True)))
+
+
+if __name__=='__main__':
+    os.umask(0o027)
+    try:
+        with open('/run/lp-mqtt.lock','a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            main()
+    except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc))

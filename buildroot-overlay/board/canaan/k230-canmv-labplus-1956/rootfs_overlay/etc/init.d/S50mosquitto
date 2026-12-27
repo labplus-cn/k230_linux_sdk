@@ -1,0 +1,8 @@
+#!/bin/sh
+case "$1" in
+    start) [ -f /etc/mosquitto/autostart ] || exit 0 ;;
+    stop) [ -f /run/lp-mqtt.pid ] || exit 0 ;;
+    restart|status) ;;
+    *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 1 ;;
+esac
+exec /usr/bin/lp-mqtt "$1"

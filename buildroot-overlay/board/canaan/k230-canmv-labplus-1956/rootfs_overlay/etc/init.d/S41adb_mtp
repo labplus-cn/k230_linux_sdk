@@ -1,95 +1,127 @@
 #!/bin/sh
-# USB0 composite gadget for Labplus 1956: serial console, FAT disk and RNDIS.
-set -eu
+# USB0 composite gadget: ADB + MTP + CDC ACM + USB mass storage.
 
-gadget=/sys/kernel/config/usb_gadget/k230_1956
-disk=/root/usb-storage.img
+g1=/sys/kernel/config/usb_gadget/g1
 udc=91500000.usb
 
-start() {
-    modprobe libcomposite
-    if ! grep -q ' /sys/kernel/config configfs ' /proc/mounts; then
-        mount -t configfs none /sys/kernel/config
-    fi
+# Export only the dedicated partition. Linux must not mount it concurrently.
+disk=/dev/mmcblk0p3
+msc=mass_storage.usb0
 
-    if [ -d "$gadget" ]; then
-        if [ -s "$gadget/UDC" ]; then
-            echo 'USB0 composite gadget already active'
-            return 0
-        fi
-        echo 'USB0 gadget exists but is unbound; inspect configfs before retrying' >&2
+add_disk() {
+    [ ! -f /first_boot_flag ] && [ -b "$disk" ] || return 1
+    [ "$(cat /sys/class/block/mmcblk0p3/start)" = 4456448 ] || return 1
+    [ "$(cat /sys/class/block/mmcblk0p3/size)" = 10813440 ] || return 1
+    if grep -q '^/dev/mmcblk0p3 ' /proc/mounts; then
         return 1
     fi
+    modprobe usb_f_mass_storage || return 1
+    mkdir "functions/$msc" || return 1
+    echo 1 > "functions/$msc/lun.0/removable" &&
+    echo "$disk" > "functions/$msc/lun.0/file" &&
+    ln -s "$g1/functions/$msc" "configs/c.1/$msc"
+}
 
-    # The backing file lives on the writable root filesystem. Never share it
-    # with a mounted filesystem on the device while the host owns the LUN.
-    if [ ! -e "$disk" ]; then
-        dd if=/dev/zero of="$disk" bs=1M count=48
-        mkdosfs -F 32 "$disk"
+remove_disk() {
+    rm -f "$g1/configs/c.1/$msc"
+    if [ -d "$g1/functions/$msc" ]; then
+        rmdir "$g1/functions/$msc"
     fi
+}
 
-    mkdir "$gadget"
-    cd "$gadget"
-    echo 0x29f1 > idVendor
+start() {
+    modprobe libcomposite || return 1
+    modprobe usb_f_acm || return 1
+    modprobe usb_f_fs
+    mkdir -p /sys/kernel/config
+    mount -t configfs none /sys/kernel/config 2>/dev/null || true
+    [ -d "$g1" ] && return 0
+    mkdir "$g1" || return 1
+    cd "$g1" || return 1
+
+    echo 0x29F1 > idVendor
     echo 0x0107 > idProduct
     echo 0x0100 > bcdDevice
     echo 0x0200 > bcdUSB
+    # Composite device with interface association descriptors for Windows.
     echo 0xef > bDeviceClass
     echo 0x02 > bDeviceSubClass
     echo 0x01 > bDeviceProtocol
-
-    mkdir -p strings/0x409 configs/c.1/strings/0x409
+    mkdir strings/0x409
     echo 195600000001 > strings/0x409/serialnumber
     echo Canaan > strings/0x409/manufacturer
-    echo 'Labplus 1956 USB Console/Disk/Network' > strings/0x409/product
-    echo 'ACM + Mass Storage + RNDIS' > configs/c.1/strings/0x409/configuration
+    echo 'K230 Labplus 1956' > strings/0x409/product
+    mkdir -p configs/c.1/strings/0x409
+    echo 'ADB MTP CDC ACM' > configs/c.1/strings/0x409/configuration
     echo 250 > configs/c.1/MaxPower
 
-    mkdir functions/acm.usb0
-    ln -s functions/acm.usb0 configs/c.1/acm.usb0
+    mkdir -p functions/ffs.mtp
+    ln -s "$g1"/functions/ffs.mtp configs/c.1/ffs.mtp
+    mkdir -p /dev/usb-ffs/mtp
+    mount -t functionfs mtp /dev/usb-ffs/mtp 2>/dev/null || true
+    mkdir -p functions/ffs.adb
+    ln -s "$g1"/functions/ffs.adb configs/c.1/ffs.adb
+    mkdir -p /dev/usb-ffs/adb
+    mount -o uid=2000,gid=2000 -t functionfs adb /dev/usb-ffs/adb 2>/dev/null || true
 
-    mkdir functions/mass_storage.usb0
-    echo 1 > functions/mass_storage.usb0/stall
-    echo 1 > functions/mass_storage.usb0/lun.0/removable
-    echo "$disk" > functions/mass_storage.usb0/lun.0/file
-    ln -s functions/mass_storage.usb0 configs/c.1/mass_storage.usb0
+    mkdir functions/acm.usb0 || return 1
+    ln -s "$g1/functions/acm.usb0" configs/c.1/acm.usb0 || return 1
 
-    mkdir functions/rndis.usb0
-    echo 02:50:30:19:56:01 > functions/rndis.usb0/dev_addr
-    echo 02:50:30:19:56:02 > functions/rndis.usb0/host_addr
-    ln -s functions/rndis.usb0 configs/c.1/rndis.usb0
+    if add_disk; then
+        echo 0x0108 > idProduct
+        echo 'ADB MTP CDC ACM Mass Storage' > configs/c.1/strings/0x409/configuration
+    else
+        echo 'USB disk unavailable, keeping ADB, MTP and ACM'
+        remove_disk
+    fi
 
-    # Microsoft OS descriptors help Windows bind its built-in RNDIS driver.
-    echo 1 > os_desc/use
-    echo 0xcd > os_desc/b_vendor_code
-    echo MSFT100 > os_desc/qw_sign
-    echo RNDIS > functions/rndis.usb0/os_desc/interface.rndis/compatible_id
-    echo 5162001 > functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id
-    ln -s configs/c.1 os_desc/c.1
+    cd /root || return 1
+    adbd &
+    umtprd &
+    attempts=0
+    while [ "$attempts" -lt 8 ]; do
+        sleep 1
+        if [ -e "/sys/class/udc/$udc" ] && echo "$udc" > "$g1/UDC"; then
+            echo "Bound $udc with $(ls "$g1/configs/c.1")"
+            return 0
+        fi
+        attempts=$((attempts + 1))
+    done
 
-    [ -e "/sys/class/udc/$udc" ] || { echo "USB0 UDC $udc unavailable" >&2; return 1; }
-    echo "$udc" > UDC
-    ip link set dev usb0 up
-    ip addr add 192.168.7.2/24 dev usb0
-    echo 'USB0 composite gadget active: /dev/ttyGS0, USB disk, usb0'
+    if [ -L "$g1/configs/c.1/$msc" ]; then
+        remove_disk
+        echo 0x0107 > "$g1/idProduct"
+        echo 'ADB MTP CDC ACM' > "$g1/configs/c.1/strings/0x409/configuration"
+        if echo "$udc" > "$g1/UDC"; then
+            echo "Bound $udc without mass storage"
+            return 0
+        fi
+    fi
+
+    # Unready FunctionFS descriptors can block the entire configuration.
+    echo "Composite bind failed, trying CDC ACM alone"
+    rm -f "$g1/configs/c.1/ffs.adb" "$g1/configs/c.1/ffs.mtp"
+    killall adbd umtprd 2>/dev/null || true
+    echo 0x0106 > "$g1/idProduct"
+    echo 'CDC ACM' > "$g1/configs/c.1/strings/0x409/configuration"
+    echo "$udc" > "$g1/UDC" || return 1
+    echo "Bound $udc with CDC ACM only"
 }
 
 stop() {
-    [ -d "$gadget" ] || return 0
-    echo '' > "$gadget/UDC"
-    ip link set dev usb0 down 2>/dev/null || true
-    cd "$gadget"
-    rm configs/c.1/acm.usb0 configs/c.1/mass_storage.usb0 configs/c.1/rndis.usb0 os_desc/c.1
-    echo '' > functions/mass_storage.usb0/lun.0/file
-    rmdir functions/acm.usb0 functions/mass_storage.usb0 functions/rndis.usb0
-    rmdir configs/c.1/strings/0x409 configs/c.1 strings/0x409
-    cd /
-    rmdir "$gadget"
+    killall adbd umtprd 2>/dev/null || true
+    [ -e "$g1/UDC" ] && echo '' > "$g1/UDC" 2>/dev/null || true
+    rm -f "$g1/configs/c.1/ffs.adb" "$g1/configs/c.1/ffs.mtp" "$g1/configs/c.1/acm.usb0"
+    remove_disk
+    umount /dev/usb-ffs/adb /dev/usb-ffs/mtp 2>/dev/null || true
+    rmdir "$g1/functions/ffs.adb" "$g1/functions/ffs.mtp" "$g1/functions/acm.usb0" 2>/dev/null || true
+    rmdir "$g1/configs/c.1/strings/0x409" "$g1/configs/c.1" "$g1/strings/0x409" 2>/dev/null || true
+    cd / && rmdir "$g1" 2>/dev/null || true
 }
 
 case "${1:-}" in
-    start) start ;;
+    start) start > /run/usb-gadget.log 2>&1 ;;
     stop) stop ;;
-    restart|reload) stop; start ;;
+    restart|reload) stop; start > /run/usb-gadget.log 2>&1 ;;
     *) echo "Usage: $0 {start|stop|restart}" >&2; exit 2 ;;
 esac

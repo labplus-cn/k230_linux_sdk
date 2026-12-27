@@ -10,6 +10,9 @@ GENIMAGE_CFG_NOR=$(dirname $(realpath "$0"))/genimage_cfg/genimage_nor.cfg
 GEN_KDIMG_PY=$(dirname $(realpath "$0"))/scripts/gen_kdimg.py
 env_dir=$(dirname $(realpath "$0"))/env
 CONF=$(basename ${BASE_DIR})
+if [ "$CONF" = k230_canmv_labplus_1956_defconfig ]; then
+    GENIMAGE_CFG_SD="$K230_SDK_ROOT/buildroot-overlay/board/canaan/k230-canmv-labplus-1956/genimage.cfg"
+fi
 
 
 

@@ -51,7 +51,7 @@ static void usage(const char *argv0)
         "  --exp <微秒>  手动曝光\n"
         "  --again <毫倍>  模拟增益，1000 表示 1.0 倍\n"
         "  -r 0|90|180|270  显示旋转\n"
-        "  -f nv12|nv16|bgr24|bg3p|raw  SP1 的 dump 格式，默认 nv12\n"
+        "  -f nv12|nv16|bgr24|rgb24|bg3p|raw  SP1 的 dump 格式，默认 nv12\n"
         "  -dump <n>     抓 n 帧后退出。不写则一直预览，按 d 抓一帧\n"
         "  -awb 0|1      自动白平衡，默认 1\n"
         "  -3dnr 0|1     3DNR，默认 1。-f raw 时强制为 0\n"

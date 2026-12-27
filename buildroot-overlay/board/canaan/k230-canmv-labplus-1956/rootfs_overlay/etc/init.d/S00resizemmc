@@ -1,0 +1,26 @@
+#!/bin/sh
+# Labplus 1956 eMMC. The MBR already reserves separate root and USB areas.
+set -eu
+[ "${1:-}" = start ] || exit 0
+[ -f /first_boot_flag ] || exit 0
+
+grep -q 'root=/dev/mmcblk0p2 ' /proc/cmdline || exit 1
+[ "$(cat /sys/class/block/mmcblk0p2/start)" = 262144 ] || exit 1
+[ "$(cat /sys/class/block/mmcblk0p2/size)" = 4194304 ] || exit 1
+echo '/dev/mmcblk0 0x300000 0x2000' > /etc/fw_env.config
+resize2fs /dev/mmcblk0p2
+
+# Never format a mounted partition or a recognized volume on a reflash.
+disk=/dev/mmcblk0p3
+[ -b "$disk" ] || exit 1
+[ "$(cat /sys/class/block/mmcblk0p3/start)" = 4456448 ] || exit 1
+[ "$(cat /sys/class/block/mmcblk0p3/size)" = 10813440 ] || exit 1
+[ "$(cat /sys/class/block/mmcblk0/size)" -ge 15269888 ] || exit 1
+if grep -q '^/dev/mmcblk0p3 ' /proc/mounts; then
+    exit 1
+fi
+if [ -z "$(blkid "$disk")" ]; then
+    mkfs.fat -F 32 -n K230_1956 "$disk"
+fi
+sync
+rm -f /first_boot_flag

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0
 
 ccflags-y	+= -g
+ifeq ($(VVCAM_PACKED_RGB),y)
+ccflags-y += -DVVCAM_PACKED_RGB
+endif
 ccflags-y	+= -DVVCAM_ISP0_BASE=0x90000000
 ccflags-y	+= -DVVCAM_ISP_REG_SIZE=0x10000
 ccflags-y	+= -DVVCAM_ISP0_IRQ=129

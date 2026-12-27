@@ -319,6 +319,11 @@ static int dump_format(const struct demo_args *args, const char *subdev,
         snprintf(suffix, 8, "nv16");
         return 0;
     }
+    if (strcmp(args->format, "rgb24") == 0) {
+        *fourcc = V4L2_PIX_FMT_RGB24;
+        snprintf(suffix, 8, "rgb24");
+        return 0;
+    }
     if (strcmp(args->format, "bgr24") == 0) {
         *fourcc = V4L2_PIX_FMT_BGR24;
         snprintf(suffix, 8, "bgr24");

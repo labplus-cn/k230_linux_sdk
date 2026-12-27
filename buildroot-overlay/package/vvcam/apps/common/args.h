@@ -91,7 +91,7 @@ struct demo_args {
     int cameras;
     int buffers;      /* default 4 */
     struct demo_cam cam[DEMO_MAX_CAM];
-    char format[8];   /* nv12, nv16, bgr24, bg3p, raw */
+    char format[8];   /* nv12, nv16, bgr24, rgb24, bg3p, raw */
     int dump_count;   /* 0: interactive; >0: grab this many frames then exit */
     int no_display;   /* -s: do not open the screen */
     int awb;          /* 0 or 1 */
