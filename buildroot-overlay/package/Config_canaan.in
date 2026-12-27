@@ -5,23 +5,38 @@ menu "canaan package"
 		endmenu
 		source "package/libmmz/Config.in"
 		source "package/libnncase/Config.in"
+		source "package/libopen_kws/Config.in"
 		source "package/face_detect/Config.in"
 		source "package/ai2d_kpu/Config.in"
 		source "package/yolo/Config.in"
+		source "package/open_kws_demo/Config.in"
 		source "package/usage_ai2d/Config.in"
+		source "package/cloudplat_deploy_code_linux/Config.in"
 	endmenu
 	source "package/aic8800/Config.in"
 	source "package/aic8800_sdio/Config.in"
 	source "package/bluez_inc/Config.in"
 	source "package/helloworld_cmake/Config.in"
 	source "package/vvcam/Config.in"
+	source "package/libcamera/Config.in"
 	source "package/bcmdhd/Config.in"
 	source "package/audio_demo/Config.in"
 	source "package/librtsp_server/Config.in"
+	source "package/librtsp_client/Config.in"
 	source "package/mvx_player/Config.in"
+	source "package/libvcodec/Config.in"
 	source "package/camera_rtsp_demo/Config.in"
+	source "package/rtsp_display_demo/Config.in"
+	source "package/edge_ai_box_demo/Config.in"
+	source "package/aibox/Config.in"
+	source "package/dw200_test/Config.in"
+	source "package/libvpss/Config.in"
+	source "package/media_server/Config.in"
+	source "package/libmux/Config.in"
+	source "package/smart_ipc/Config.in"
 	source "package/webrtc/Config.in"
 	source "package/camera_webrtc_demo/Config.in"
+	source "package/k230_assistant/Config.in"
 	source "package/audio_rec_play/Config.in"
 
 	source "package/vg_lite/Config.in"
@@ -30,6 +45,7 @@ menu "canaan package"
 	source "package/vo_init/Config.in"
 	source "package/k230_noc/Config.in"
 	source "package/rtl8733bs/Config.in"
+	source "package/rtl8189fs_vendor/Config.in"
 	source "package/llama-cpp/Config.in"
 	source "package/uvc-gadget/Config.in"
 	source "package/nonai2d/Config.in"
@@ -37,10 +53,22 @@ menu "canaan package"
 	source "package/python-adafruit-platformdetect/Config.in"
 	source "package/python-adafruit-pureio/Config.in"
 	source "package/python-k230/Config.in"
+	source "package/gsl-lite/Config.in"
 
 
 	config BR2_CANAAN_AUTO_RUN_CMD
 		string "auto run cmd"
 		default ""
 
+	config BR2_CANAAN_GEN_SPI_NAND_IMG
+		bool "generate spi nand image"
+		default n
+
+	config BR2_CANAAN_GEN_SPI_NOR_IMG
+		bool "generate spi nor image"
+		default n
+
+	config BR2_CANAAN_GEN_MMC_IMG
+		bool "generate TF/EMMC image"
+		default y
 endmenu

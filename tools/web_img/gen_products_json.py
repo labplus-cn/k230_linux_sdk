@@ -6,6 +6,15 @@ import hashlib
 import re
 import sys
 import io
+import time
+try:
+    # Python 3
+    import urllib.request as urllib_request
+    import urllib.error as urllib_error
+except ImportError:
+    # Python 2
+    import urllib2 as urllib_request
+    import urllib2 as urllib_error
 from datetime import datetime,timedelta
 from collections import OrderedDict
 
@@ -16,12 +25,9 @@ if sys.version_info[0] < 3:
     sys.setdefaultencoding('utf-8')
 
 def get_china_time():
-    if sys.version_info[0] >= 3 and sys.version_info[1] >= 12:
-        # Python 3.12+：推荐使用带时区的方式（兼容新版）
-        utc_now = datetime.now(datetime.UTC)
-    else:
-        # Python 2.7 + Python 3.11及以下：使用utcnow()获取UTC时间（无时区标识，跨版本兼容）
-        utc_now = datetime.utcnow()
+    # 用 time.gmtime() 取 UTC 时间再手动加 8 小时，避免 datetime.utcnow()
+    # 在新版本 Python 中的 deprecation 警告，且 Python 2.7 没有 datetime.timezone
+    utc_now = datetime(*time.gmtime()[:6])
 
     china_now = utc_now + timedelta(hours=8)
 
@@ -36,6 +42,27 @@ def get_md5_from_file(file_path):
             content = f.read().split()
             return content[0] if content else "N/A"
     return "N/A"
+
+# --- 版本摘要 / 更新日志链接 sidecar 文件 ---
+# 和 .md5 文件的约定一致：维护者在发布目录里放一个和镜像文件同名、
+# 后缀为 .summary / .changelog_url 的文本文件，发布流程不强制要求，缺失时
+# 前端就不展示摘要/更新日志区域。
+#   <image>.img.gz.summary       一段版本摘要文字（可多行，原样展示）
+#   <image>.img.gz.changelog_url SDK 仓库 CHANGELOG.md 对应版本小节的链接（单行），
+#                                 例如 https://github.com/kendryte/k230_linux_sdk/blob/main/CHANGELOG.md#xxx
+def get_summary_from_file(file_path):
+    summary_file = file_path + ".summary"
+    if os.path.exists(summary_file):
+        with io.open(summary_file, 'r', encoding='utf-8') as f:
+            return f.read().strip()
+    return ""
+
+def get_changelog_url_from_file(file_path):
+    changelog_url_file = file_path + ".changelog_url"
+    if os.path.exists(changelog_url_file):
+        with io.open(changelog_url_file, 'r', encoding='utf-8') as f:
+            return f.read().strip()
+    return ""
 
 def get_dir_creation_time(dir_path):
     if not os.path.exists(dir_path):
@@ -81,10 +108,14 @@ def get_product_name_from_filepath(file_path):
             "CanMV_K230_GT6700" :"k230_canmv_gt6700_defconfig",
             "CanMV_K230D_LabPlusAiCamera":"k230d_canmv_labplus_ai_camera_defconfig",
             "CanMV_K230D_JUNROC_AI_CAM":"k230d_canmv_junroc_ai_cam_defconfig",
+            "CanMV_K230D_LUSHANPI_LITE":"k230d_canmv_lushanpi_lite_defconfig",
             "CanMV_K230_MRT":"k230_canmv_mrt_defconfig",
             "CanMV_K230_V3P0": "k230_canmv_v3_defconfig"
         }
         return product_dict.get(product_, product_)
+    elif "images" in file_path:
+        idx = file_path.index("/images/")
+        return os.path.basename(file_path[:idx])
     return ""
 
 def get_url(file_path):
@@ -93,7 +124,7 @@ def get_url(file_path):
 
 def update_file_to_json(file_path, products):
     filename = os.path.basename(file_path)
-    if not file_path.endswith(".img.gz"):
+    if not (file_path.endswith(".img.gz") or file_path.endswith(".kdimg.gz")):
         return
 
     if "latest" in file_path:
@@ -102,8 +133,11 @@ def update_file_to_json(file_path, products):
     product_name = get_product_name_from_filepath(file_path)
     if product_name not in products:
         return
-
-    if "linux" in filename:
+    if "nand.img.gz" in filename or "nand.kdimg.gz" in filename:
+        variant_key = "nand"
+    elif "spinor" in filename:
+        variant_key = "nor"
+    elif "linux" in filename:
         variant_key = "linux"
     elif "debian" in filename:
         variant_key = "debian"
@@ -124,7 +158,11 @@ def update_file_to_json(file_path, products):
         "version": get_version_from_filename(filename),
         "date": get_dir_creation_time(os.path.dirname(file_path)),
         "url": get_url(file_path),
-        "md5": get_md5_from_file(file_path)
+        "md5": get_md5_from_file(file_path),
+        # 正式发布版本才有意义：summary / changelogUrl 由维护者手工在发布目录放置
+        # <filename>.summary / <filename>.changelog_url 提供，daily build 通常没有，留空即可
+        "summary": get_summary_from_file(file_path),
+        "changelogUrl": get_changelog_url_from_file(file_path)
     }
 
     if version_type == "latest":
@@ -140,6 +178,8 @@ def update_directory_to_json(directory, products):
     file_info_list = []
     for root, _, files in os.walk(directory):
         for f in files:
+            if not (f.endswith(".img.gz") or f.endswith(".kdimg.gz")):
+                continue
             file_path = os.path.join(root, f)
             try:
                 file_mtime = os.path.getmtime(file_path)
@@ -165,109 +205,111 @@ def sdk_release_dirs_2_json(base_dir, products, max_dirs=3):
     for d in subdirs[:max_dirs]:
         update_directory_to_json(d, products)
 
-# 内置初始 JSON 字符串
-json_str = u'''
-{
-    "time": "2024-07-29 16:00:00",
-    "products": {
-        "k230_canmv_01studio_defconfig": {
-            "name": "01studio",
-            "description": "01studio canmv and xCAM EVT1",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=833",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_lckfb_defconfig": {
-            "name": "嘉立创k230",
-            "description": "k230_canmv_lckfb",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=832",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_v3_defconfig": {
-            "name": "CanMV V3.0",
-            "description": "CanMV K230 V3.0(创乐博)",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=834",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_dongshanpi_defconfig": {
-            "name": "dongshanpai",
-            "description": "百问网，东山派",
-            "image_url": "https://eai.100ask.net/assets/images/image-20240729155648319-504e2c8f5bc5607d6e03148239c45087.png",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_defconfig": {
-            "name": "CanMV 1.0/1.1",
-            "description": "CanMV K230 1.0/1.1",
-            "image_url": "https://www.kendryte.com/api/imagecdn/zh/sdk/canmv_k230_sdk/images/CanMV-K230_front.png",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_01studio_emmc_defconfig": {
-            "name": "01studio emmc ",
-            "description": "01studio canmv base emmc board",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=835",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "BPI-CanMV-K230D-Zero_defconfig": {
-            "name": "BPI-CanMV-K230D",
-            "description": "BPI-CanMV-K230D",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=482",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_rtt_evb_defconfig": {
-            "name": "rtt evb",
-            "description": "k230_canmv_rtt_evb_defconfig",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230d_canmv_atk_dnk230d_defconfig": {
-            "name": "正点原子",
-            "description": "k230d_canmv_atk_dnk230d_defconfig",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_hiwonder_defconfig": {
-            "name": "hiwonder",
-            "description": "k230_canmv_hiwonder_defconfig",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_yahboom_defconfig": {
-            "name": "亚博",
-            "description": "k230_canmv_yahboom_defconfig",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_gt6700_defconfig": {
-            "name": "银杏",
-            "description": "k230_canmv_gt6700_defconfig",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230d_canmv_junroc_ai_cam_defconfig": {
-            "name": "隽鹏Junroc",
-            "description": "隽鹏Junroc AI Cam",
-            "image_url": "https://www.kendryte.com/img/junpeng.15e0c9ac.webp",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230_canmv_mrt_defconfig": {
-            "name": "韩端",
-            "description": "韩端",
-            "image_url": "https://www.kendryte.com/api/imagecdn/zh/sdk/k230_linux_sdk_docs/screenshot_20260730_182637.png",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        },
-        "k230d_canmv_labplus_ai_camera_defconfig": {
-            "name": "labplus",
-            "description": "k230d_canmv_labplus_ai_camera_defconfig",
-            "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
-            "variants": { "linux" :{"latest": {}, "history": []},"debian" : {"latest": {}, "history": [] },"ubuntu" : {"latest": {}, "history": [] },"micropython" : {"latest": {}, "history": []} }
-        }
-    }
-}
-'''
+# 内置初始产品元信息：每个条目只需填 name/description/image_url，
+# variants 统一套用 DEFAULT_VARIANT_NAMES（见 open_json）。
+PRODUCTS_META = OrderedDict([
+    ("k230_canmv_01studio_defconfig", {
+        "name": "01studio",
+        "description": "01studio canmv and xCAM EVT1",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=833",
+    }),
+    ("k230_canmv_lckfb_defconfig", {
+        "name": u"嘉立创庐山派 k230",
+        "description": u"嘉立创,庐山派 K230,k230_canmv_lckfb",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=832",
+    }),
+    ("k230d_canmv_lushanpi_lite_defconfig", {
+        "name": u"嘉立创庐山派Lite k230D",
+        "description": u"嘉立创庐山派Lite K230D CanMV开发板",
+        "image_url": "https://wiki.lckfb.com/storage/html/k230-vs-k230d/%E7%AB%8B%E5%88%9B%C2%B7%E5%BA%90%E5%B1%B1%E6%B4%BELite-K230D-CanMV%E5%BC%80%E5%8F%91%E6%9D%BF-%E6%AD%A3%E9%9D%A2.png",
+    }),
+    ("k230_canmv_v3_defconfig", {
+        "name": "CanMV V3.0",
+        "description": u"CanMV K230 V3.0(创乐博)",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=834",
+    }),
+    ("k230_canmv_dongshanpi_defconfig", {
+        "name": "dongshanpai",
+        "description": u"百问网，东山派",
+        "image_url": "https://eai.100ask.net/assets/images/image-20240729155648319-504e2c8f5bc5607d6e03148239c45087.png",
+    }),
+    ("k230_canmv_defconfig", {
+        "name": "CanMV 1.0/1.1",
+        "description": "CanMV K230 1.0/1.1",
+        "image_url": "https://www.kendryte.com/api/imagecdn/zh/sdk/canmv_k230_sdk/images/CanMV-K230_front.png",
+    }),
+    ("k230_canmv_01studio_emmc_defconfig", {
+        "name": "01studio emmc ",
+        "description": "01studio canmv base emmc board",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=835",
+    }),
+    ("BPI-CanMV-K230D-Zero_defconfig", {
+        "name": "BPI-CanMV-K230D",
+        "description": "BPI-CanMV-K230D",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=482",
+    }),
+    ("k230_canmv_rtt_evb_defconfig", {
+        "name": "rtt evb",
+        "description": "k230_canmv_rtt_evb_defconfig",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
+    }),
+    ("k230d_canmv_atk_dnk230d_defconfig", {
+        "name": u"正点原子",
+        "description": "k230d_canmv_atk_dnk230d_defconfig",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
+    }),
+    ("k230_canmv_hiwonder_defconfig", {
+        "name": "hiwonder",
+        "description": "k230_canmv_hiwonder_defconfig",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
+    }),
+    ("k230_canmv_yahboom_defconfig", {
+        "name": u"亚博",
+        "description": "k230_canmv_yahboom_defconfig",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
+    }),
+    ("k230d_canmv_junroc_ai_cam_defconfig", {
+        "name": u"隽鹏Junroc",
+        "description": u"隽鹏Junroc AI Cam",
+        "image_url": "https://www.kendryte.com/img/junpeng.15e0c9ac.webp",
+    }),
+    ("k230_canmv_mrt_defconfig", {
+        "name": u"韩端",
+        "description": u"韩端",
+        "image_url": "https://www.kendryte.com/api/imagecdn/zh/sdk/k230_linux_sdk_docs/screenshot_20260730_182637.png",
+    }),
+    ("k230_evb_defconfig", {
+        "name": "k230 evb",
+        "description": "k230 evb",
+        "image_url": "https://www.kendryte.com/api/imagecdn/zh/sdk/k230_linux_sdk_docs/evb.png",
+    }),
+    ("k230_canmv_gt6700_defconfig", {
+        "name": u"银杏科技gt6700",
+        "description": u"银杏科技gt6700",
+        "image_url": "https://img.alicdn.com/imgextra/i1/677513810/O1CN01L98hhw1e1243Y2AGL_!!677513810.jpg",
+    }),
+    ("k230d_canmv_labplus_ai_camera_defconfig", {
+        "name": "labplus",
+        "description": "k230d_canmv_labplus_ai_camera_defconfig",
+        "image_url": "https://www.kendryte.com/api/post/attachment?id=577",
+    }),
+])
+
+DEFAULT_VARIANT_NAMES = ("linux", "debian", "ubuntu", "nand", "nor", "micropython")
+
+def _make_variants(names):
+    return OrderedDict((name, {"latest": {}, "history": []}) for name in names)
 
 def open_json():
-    # Python 3 中 json.loads 处理 unicode 字符串很稳健
-    data = json.loads(json_str, object_pairs_hook=OrderedDict)
-    return data.get('products', {})
+    products = OrderedDict()
+    for defconfig, meta in PRODUCTS_META.items():
+        products[defconfig] = OrderedDict([
+            ("name", meta["name"]),
+            ("description", meta["description"]),
+            ("image_url", meta["image_url"]),
+            ("variants", _make_variants(DEFAULT_VARIANT_NAMES)),
+        ])
+    return products
 
 def save_json(products, file_path):
     for product in list(products.keys()):
@@ -304,12 +346,154 @@ def save_json(products, file_path):
         print("save error: {0}".format(str(e)))
         raise
 
+# --- 新版本订阅通知 ---
+# k230_linux_sdk 的每日构建/正式发布不经过 bbs-admin 填表单这条路径（不像
+# MicroPython 走 downloadData 表新增记录时自动触发通知），而是由本脚本扫描
+# 文件系统生成 products.json。为了让订阅了 Linux SDK 更新通知的用户也能及时
+# 收到邮件，这里在生成新 products.json 前后做一次 diff：只要 linux/debian/ubuntu
+# 这几个 variant 的 history 列表里出现了旧文件里没有的版本号，就认为是"新版本"，
+# 调用 bbs-be 的 /internal/version-notify 触发通知。
+#
+# 注意：
+#   - micropython variant 不在这里通知范围内，它走的是 bbs-admin/downloadData
+#     表那条独立的通知路径，二者互不影响、不会重复发信。
+#   - 一次脚本运行检测到的所有新版本合并成一次通知（version 字段传一段摘要文本），
+#     避免同一次 CI 运行里产品/板卡较多时连续发送多封邮件。
+#   - 网络请求失败只打印日志，不能影响本脚本生成 products.json 的主流程。
+
+NOTIFY_VARIANTS = ("linux", "debian", "ubuntu")
+
+# 内部通知接口地址与共享密钥：优先从环境变量读取，方便部署环境按需覆盖，
+# 不强制要求配置——未配置时直接跳过通知（不影响 products.json 正常生成）。
+INTERNAL_NOTIFY_URL = os.environ.get(
+    "BBS_INTERNAL_NOTIFY_URL", "https://www.kendryte.com/api/internal/version-notify"
+)
+INTERNAL_NOTIFY_SECRET = os.environ.get("BBS_INTERNAL_NOTIFY_SECRET", "")
+# Linux SDK 下载中心页面，通知邮件里的下载链接固定指向这里（不指向某个具体文件），
+# 和 download_data 表里 osType='linux' 的 Daily Build 占位记录 link 字段保持一致。
+LINUX_SDK_DOWNLOAD_URL = "https://download.kendryte.com/k230/release/linux_sdk_images/daily_build/?lang=zh"
+
+def load_history_versions(file_path):
+    """
+    读取已存在的 products.json（如果有），返回 {(product_name, variant): set(version)}，
+    用于和新生成的数据 diff 出"新增版本"。文件不存在或解析失败时返回空字典，
+    这种情况下不会误判出一堆"新版本"（因为下面的 diff 只看新增的 key，不存在
+    的旧文件等价于"所有版本都是新的"，而这正是首次运行的预期行为——不应该对
+    首次运行发一堆通知，所以首次运行时跳过通知，见 diff_new_versions 的调用处）。
+    """
+    if not os.path.exists(file_path):
+        return None
+    try:
+        with io.open(file_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except Exception as e:
+        print("[notify] failed to read old products.json: {0}".format(str(e)))
+        return None
+
+    result = {}
+    for product_name, product_info in (data.get("products") or {}).items():
+        variants = product_info.get("variants") or {}
+        for variant_name, variant_info in variants.items():
+            history = variant_info.get("history") or []
+            versions = set(
+                item.get("version") for item in history if item.get("version")
+            )
+            result[(product_name, variant_name)] = versions
+    return result
+
+def diff_new_versions(old_versions_map, products):
+    """
+    对比旧版本集合和新生成的 products 数据，返回新增版本列表，每项为
+    (product_name, variant_name, version)。只关心 NOTIFY_VARIANTS 里的 variant。
+    old_versions_map 为 None（首次运行、无旧文件）时不产生任何"新增"，
+    避免首次生成就把全部历史版本当成新版本发一遍通知。
+    """
+    if old_versions_map is None:
+        return []
+
+    new_items = []
+    for product_name, product_info in products.items():
+        variants = product_info.get("variants") or {}
+        for variant_name, variant_info in variants.items():
+            if variant_name not in NOTIFY_VARIANTS:
+                continue
+            history = variant_info.get("history") or []
+            old_versions = old_versions_map.get((product_name, variant_name), set())
+            for item in history:
+                version = item.get("version")
+                if version and version not in old_versions:
+                    new_items.append((product_name, variant_name, version))
+    return new_items
+
+def notify_new_versions(new_items):
+    """
+    把本次检测到的新版本合并成一次通知，调用 bbs-be 的 /internal/version-notify。
+    任何异常都只打印日志，不向上抛出，避免影响 products.json 的正常生成。
+    """
+    if not new_items:
+        return
+    if not INTERNAL_NOTIFY_SECRET:
+        print("[notify] BBS_INTERNAL_NOTIFY_SECRET not configured, skip notify")
+        return
+
+    # 摘要文本示例："k230_canmv_defconfig(linux v0.6.5), BPI-CanMV-K230D-Zero_defconfig(debian v0.6.4)"
+    summary = ", ".join(
+        "{0}({1} v{2})".format(product_name, variant_name, version)
+        for product_name, variant_name, version in new_items
+    )
+
+    body = json.dumps({
+        "chip": "k230,k230d",
+        "osType": "linux",
+        "version": summary,
+        "downloadUrl": LINUX_SDK_DOWNLOAD_URL,
+    }).encode("utf-8")
+
+    # urllib2.Request (Python 2) 不接受 method 参数，POST 由 data 非空自动推断；
+    # Python 3 的 urllib.request.Request 两种方式都可以，这里统一不传 method。
+    req = urllib_request.Request(
+        INTERNAL_NOTIFY_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Internal-Secret": INTERNAL_NOTIFY_SECRET,
+        },
+    )
+    try:
+        # 用 getcode() 而不是 .status：Python 2 的响应对象没有 .status，
+        # 也不要用 with 语句，Python 2 的响应对象不支持上下文管理器协议。
+        resp = urllib_request.urlopen(req, timeout=10)
+        try:
+            print("[notify] version-notify responded: {0} {1}".format(
+                resp.getcode(), resp.read().decode("utf-8", "ignore")
+            ))
+        finally:
+            resp.close()
+    except urllib_error.URLError as e:
+        print("[notify] failed to call version-notify: {0}".format(str(e)))
+    except Exception as e:
+        print("[notify] unexpected error calling version-notify: {0}".format(str(e)))
+
 def update_products_json():
+    old_versions_map = load_history_versions("products.json")
     products = open_json()
     # 路径根据实际环境可能需要调整
     sdk_release_dirs_2_json("/data/kendryte-download/k230/release/linux_sdk_images", products, 20)
     #sdk_release_dirs_2_json("/data/kendryte-download/developer/releases/canmv_k230_micropython", products, 10)
     sdk_release_dirs_2_json("/data1/k230/release/linux_sdk_images/", products, 20)
+    #sdk_release_dirs_2_json("/home/wangjianxin/k230/k230_linux_sdk/output/", products, 20)
+
+    try:
+        new_items = diff_new_versions(old_versions_map, products)
+        if new_items:
+            print("[notify] detected {0} new version(s): {1}".format(
+                len(new_items), new_items
+            ))
+            notify_new_versions(new_items)
+    except Exception as e:
+        # 通知流程本身不应该影响 products.json 的生成，任何异常都只记录不抛出
+        print("[notify] notify flow failed unexpectedly: {0}".format(str(e)))
+
     save_json(products, "products.json")
 
 if __name__ == "__main__":

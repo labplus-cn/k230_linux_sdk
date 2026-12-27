@@ -13,6 +13,11 @@ OPENCV4_CPE_ID_VENDOR = opencv
 OPENCV4_CPE_ID_PRODUCT = opencv
 OPENCV4_SUPPORTS_IN_SOURCE_BUILD = NO
 
+# Xuantie C908V (RVV) prebuilt CSI-CV library, fetched separately and
+# copied into the source tree by OPENCV4_COPY_XUANTIE_OPENCV_RVV_PATCH below
+OPENCV4_CSI_CV_VERSION = 20250513
+OPENCV4_EXTRA_DOWNLOADS = https://download.kendryte.com/k230/downloads/dl/opencv4/csi-cv-$(OPENCV4_CSI_CV_VERSION).tar.gz
+
 OPENCV4_CXXFLAGS = $(TARGET_CXXFLAGS)
 
 # Uses __atomic_fetch_add_4
@@ -411,6 +416,10 @@ OPENCV4_CONF_OPTS += \
 OPENCV4_DEPENDENCIES += python3
 OPENCV4_KEEP_PY_FILES += usr/lib/python$(PYTHON3_VERSION_MAJOR)/site-packages/cv2/config*.py
 OPENCV4_CONF_ENV += $(PKG_PYTHON_SETUPTOOLS_ENV)
+# PKG_PYTHON_SETUPTOOLS_ENV 里的 PYTHONPATH 指向 target sysroot 的 python3 stdlib，
+# 是给 setup.py 构建用的；cmake 在这里要用 host python3 做 FindPython3 探测，
+# 带着这个 PYTHONPATH 会让 host python3 启动时误加载 target 的 io.py，直接崩溃。
+OPENCV4_CONF_ENV += PYTHONPATH=
 OPENCV4_DEPENDENCIES += python-numpy
 else
 OPENCV4_CONF_OPTS += \
@@ -425,11 +434,11 @@ OPENCV4_CONF_OPTS +=  -DCMAKE_CXX_FLAGS="-D_LARGEFILE_SOURCE -D_LARGEFILE64_SOUR
 # OPENCV4_CONF_OPTS +=  -DCMAKE_CXX_FLAGS="-D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -O2 -g0 -D_FORTIFY_SOURCE=1 -mcpu=c908v -mabi=lp64d  -mtune=c908 -mrvv-v0p10-compatible  -mrvv-auto-vectorize"
 
 #OPENCV4_CONF_OPTS += -DBUILD_CSI_CV=ON -DCORE=C908V  -DCMAKE_TOOLCHAIN_FILE=$(@D)/platforms/linux/riscv64-gcc.toolchain.cmake
-define OPENCV4_COPY_XUANTIE_OPENCV_RVV_PATCH
-	@cp -rf  $(TOPDIR)/package/opencv4/3rdparty/csi-cv $(@D)/3rdparty/
+define OPENCV4_EXTRACT_CSI_CV
+	@$(TAR) xzf $(OPENCV4_DL_DIR)/csi-cv-$(OPENCV4_CSI_CV_VERSION).tar.gz -C $(@D)/3rdparty/
 endef
 
-OPENCV4_POST_PATCH_HOOKS += OPENCV4_COPY_XUANTIE_OPENCV_RVV_PATCH
+OPENCV4_POST_PATCH_HOOKS += OPENCV4_EXTRACT_CSI_CV
 
 # Installation hooks:
 define OPENCV4_CLEAN_INSTALL_LICENSE

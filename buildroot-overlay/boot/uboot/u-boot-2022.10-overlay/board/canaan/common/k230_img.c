@@ -100,6 +100,29 @@ unsigned long get_CONFIG_PLAIN_ADDR(void)
 #define SUPPORT_MMC_LOAD_BOOT
 
 sysctl_boot_mode_e g_bootmod = SYSCTL_BOOT_MAX;
+char *g_bootmod_to_str(sysctl_boot_mode_e bootmod)
+{
+    char *str = "unknown";
+    switch (bootmod) {
+        case SYSCTL_BOOT_SDIO0:
+            str = "SDIO0";
+            break;
+        case SYSCTL_BOOT_SDIO1:
+            str = "SDIO1";
+            break;
+        case SYSCTL_BOOT_NORFLASH:
+            str = "NOR_FLASH";
+            break;
+        case SYSCTL_BOOT_NANDFLASH:
+            str = "NAND_FLASH";
+            break;
+        default:
+            str = "unknown";
+            break;
+    }
+    return str;
+}
+
 
 #ifdef USE_UBOOT_BOOTARGS
 __weak char *fdt_chosen_bootargs(void)
@@ -113,22 +136,23 @@ char *board_fdt_chosen_bootargs(void){
         if((bootargs = fdt_chosen_bootargs())!=NULL)
             return bootargs;
         if(g_bootmod == SYSCTL_BOOT_SDIO0)
-            bootargs = "root=/dev/mmcblk0p2 loglevel=8 rw rootdelay=4 rootfstype=ext4 console=ttyS0,115200  earlycon=sbi";
+            bootargs = "root=/dev/mmcblk0p2 loglevel=8 rw rootwait=4 rootfstype=ext4 console=ttyS0,115200  earlycon=sbi";
         else if(g_bootmod == SYSCTL_BOOT_SDIO1)
-            bootargs = "root=/dev/mmcblk1p2 loglevel=8 rw rootdelay=4 rootfstype=ext4 console=ttyS0,115200  earlycon=sbi";
+            bootargs = "root=/dev/mmcblk1p2 loglevel=8 rw rootwait=4 rootfstype=ext4 console=ttyS0,115200  earlycon=sbi";
         else  if(g_bootmod == SYSCTL_BOOT_NORFLASH)
             //bootargs = "root=/dev/mtdblock9 rw rootwait rootfstype=jffs2 console=ttyS0,115200 earlycon=sbi";
             //bootargs = "ubi.mtd=9 rootfstype=ubifs rw root=ubi0_0 console=ttyS0,115200 earlycon=sbi";
-            bootargs = "ubi.mtd=9 rootfstype=ubifs rw root=ubi0_0 console=ttyS0,115200 earlycon=sbi fw_devlink=off quiet";
+            bootargs = "ubi.mtd=7 rootfstype=ubifs rw root=ubi0_0 console=ttyS0,115200 earlycon=sbi";
+        else if(g_bootmod == SYSCTL_BOOT_NANDFLASH)
+            bootargs = "ubi.mtd=7 rootfstype=ubifs rw root=ubi0_0 console=ttyS0,115200 earlycon=sbi";
     }
-    printf("%s\n",bootargs);
+    printf("g_bootmod = %s, bootargs=%s\n", g_bootmod_to_str(g_bootmod), bootargs);
     return bootargs;
 }
 #endif
 static int k230_boot_decomp_to_load_addr(image_header_t *pUh, ulong des_len, ulong data , ulong *plen)
 {
     int ret = 0;
-    K230_dbg("imge: %s load to %x  compress =%x  src %lx len=%lx \n", image_get_name(pUh), image_get_load(pUh), image_get_comp(pUh), data, *plen);
 
     //设计要求必须gzip压缩，调试可以不压缩；
     if (image_get_comp(pUh) == IH_COMP_GZIP) {
@@ -211,7 +235,16 @@ static int k230_boot_linux_uimage(image_header_t *pUh)
         image_multi_getimg(pUh, 2, &dtb, &len);
         image_multi_getimg(pUh, 1, &rd, &rd_len);
         #ifdef USE_UBOOT_BOOTARGS
-        len = fdt_shrink_to_minimum((void*)dtb,0x100);
+        len = fdt_shrink_to_minimum((void*)dtb,0x400);
+        #if defined(CONFIG_OF_BOARD_SETUP) && !defined(CONFIG_SPL_BUILD)
+        /*
+         * this path bypasses bootm, so ft_board_setup() never runs here;
+         * call it directly (bd is unused by our ft_board_setup()) so any
+         * fixup added there in the future (memory, display, flash, ...)
+         * also applies to NOR/NAND boot, not just the flash one.
+         */
+        ft_board_setup((void*)dtb, NULL);
+        #endif
         ret = fdt_chosen((void*)dtb);
         #endif
         memmove((void*)OPENSBI_DTB_ADDR, (void *)dtb, len);
@@ -264,6 +297,14 @@ static int k230_boot_uboot_uimage(image_header_t *pUh)
 
     ret = k230_boot_decomp_to_load_addr(pUh, 0x6000000,  data, &len );
     if(ret == 0){
+        #if defined(CONFIG_LINUX_RUN_CORE_ID) && (CONFIG_LINUX_RUN_CORE_ID == 1)
+        de_reset_big_core(image_get_load(pUh));
+        while(1)
+        {
+            asm volatile("wfi");
+        }
+        #endif
+
         icache_disable();
         dcache_disable();
         // csi_l2cache_flush_invalid();
@@ -271,15 +312,6 @@ static int k230_boot_uboot_uimage(image_header_t *pUh)
 
         uboot = (void (*)(ulong, void *))(ulong)image_get_load(pUh);
         //do_timeinfo(0,0,0,0);
-        #if defined(CONFIG_LINUX_RUN_CORE_ID) && (CONFIG_LINUX_RUN_CORE_ID == 1)
-        de_reset_big_core(image_get_load(pUh));
-
-        while(1)
-        {
-            asm volatile("wfi");
-        }
-
-        #endif
         uboot(0, (void*)OPENSBI_DTB_ADDR);
     }
     return 0;
@@ -454,7 +486,7 @@ static int k230_check_and_get_plain_data(firmware_head_s *pfh, ulong *pplain_add
     }
 
     if(pfh->crypto_type == NONE_SECURITY){
-        //printf(" NONE_SECURITY \n");
+        printf(" NONE_SECURITY \n");
         if(SUCCESS != cb_pufs_read_otp((uint8_t *)&otp_msc, OTP_BLOCK_PRODUCT_MISC_BYTES, OTP_BLOCK_PRODUCT_MISC_ADDR)){
             printf("otp read error \n");
             return -4;
@@ -682,6 +714,10 @@ static struct mtd_info *get_mtd_by_name(const char *name)
 
 	return mtd;
 }
+static bool mtd_is_aligned_with_block_size(struct mtd_info *mtd, u64 size)
+{
+        return !do_div(size, mtd->erasesize);
+}
 
 static int k230_load_sys_from_spi_nand( en_boot_sys_t sys, ulong buff)
 {
@@ -719,7 +755,7 @@ static int k230_load_sys_from_spi_nand( en_boot_sys_t sys, ulong buff)
 	io_op.oobbuf = NULL;
     end = off+len;
 	while (off < end) {
-		if (mtd_block_isbad(mtd, off)) {
+		if (mtd_is_aligned_with_block_size(mtd, off) && mtd_block_isbad(mtd, off)) {
 			off += blocksize;
 		} else {
 			io_op.datbuf = &buf[amount_loaded];
@@ -742,7 +778,7 @@ static int k230_load_sys_from_spi_nand( en_boot_sys_t sys, ulong buff)
     {
         end = off+pfh->length - (mtd->writesize - sizeof(*pfh));
         while (off < end) {
-            if (mtd_block_isbad(mtd, off)) {
+	    if (mtd_is_aligned_with_block_size(mtd, off) && mtd_block_isbad(mtd, off)) {
                 off += blocksize;
             } else {
                 io_op.datbuf = &buf[amount_loaded];
@@ -816,6 +852,17 @@ __weak int k230_img_load_boot_sys_auot_boot(en_boot_sys_t sys)
 
     return ret;
 }
+#ifdef CONFIG_K230_UBOOT_DOUBLE
+en_boot_sys_t k230_img_get_first_uboot_id(void)
+{
+    char *s = NULL;
+    en_boot_sys_t sys = BOOT_SYS_UBOOT_A;
+    s = env_get("uboot_partition");
+    if((s != NULL) &&( *s == 'b'|| *s == 'B'))
+        sys = BOOT_SYS_UBOOT_B;
+    return sys;
+}
+#endif
 /**
  * @brief
  *
@@ -827,6 +874,19 @@ __weak int k230_img_load_boot_sys_auot_boot(en_boot_sys_t sys)
 int k230_img_load_boot_sys(en_boot_sys_t sys)
 {
     int ret = 0;
+    #ifdef CONFIG_K230_UBOOT_DOUBLE
+    if(sys == BOOT_SYS_UBOOT){
+        en_boot_sys_t uboot_flage = k230_img_get_first_uboot_id();
+        printf("boot uboot %d--\n", uboot_flage);
+        ret = k230_img_load_boot_sys(uboot_flage);
+        if(ret){
+            printf("uboot sys %d boot failed\n", sys);
+            uboot_flage = (uboot_flage == BOOT_SYS_UBOOT_A) ? BOOT_SYS_UBOOT_B : BOOT_SYS_UBOOT_A;
+            ret = k230_img_load_boot_sys(uboot_flage);
+        }
+        return ret;
+    }
+    #endif
 
     if(sys == BOOT_SYS_AUTO)
         ret =  k230_img_load_boot_sys_auot_boot(sys);
@@ -834,7 +894,7 @@ int k230_img_load_boot_sys(en_boot_sys_t sys)
         ret = k230_img_load_sys_from_dev(sys, CONFIG_CIPHER_ADDR);
         if(ret){
             if(ret != IMG_PART_NOT_EXIT)
-                printf("sys %x  load error ret=%x\n", sys, ret);
+                printf("sys %x  load error ret=%x boot media %s\n", sys, ret, g_bootmod_to_str(g_bootmod));
             return ret;
         }
         ret = k230_img_boot_sys_bin((firmware_head_s * )CONFIG_CIPHER_ADDR);

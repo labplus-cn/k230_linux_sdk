@@ -9,7 +9,7 @@ variables:
   NFS_SERVER: 10.10.1.94
   NFS_BASE: /data/nfs_server
   IMAGE_DIR: linux_sdk_images
-  IMAGE_NAME: "*_*_*_nncase_*.img.gz"
+  IMAGE_NAME: "*_*_*_nncase_*img.gz"
   IMAGE_NAME_TFTP: "*_linux_*_nncase_*.img.gz"
   TEST_CONFIGS: >
     k230_canmv_defconfig
@@ -312,7 +312,7 @@ stages:
   - pwd
   - ls
   - |
-    find . \( -type f -o -type l \) -name "*.img.gz" | while read file; do
+    find . \( -type f -o -type l \) -name "${IMAGE_NAME}" | while read file; do
       sudo bash -c "md5sum \"$file\" > \"$file.md5\""
     done
 
@@ -534,6 +534,7 @@ before_script:
     - *update_version
     - SUB_DIR="${SUB_BASE}/${CONF}";
     - echo "---create current image version dir---"
+    - sudo rm -rf ${DST_DIR}/${SUB_DIR}/ || exit 1
     - sudo mkdir -p ${DST_DIR}/${SUB_DIR}/ || exit 1
     - echo "---save sdk build output---"
     - ls "${SRC_DIR}"
@@ -950,6 +951,7 @@ download_dir_release:
     - if: $CI_PIPELINE_SOURCE == "schedule"
     # release
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v\d+\.\d+.*$/
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "dev"
   extends:
     - .release_download_dir
 
@@ -972,6 +974,9 @@ release_image_publish:
         - k230_canmv_v3_defconfig
         - k230_canmv_01studio_emmc_defconfig
         - k230_canmv_dongshanpi_defconfig
+        - k230_evb_defconfig
+        - k230_canmv_gt6700_defconfig
+        - k230d_canmv_lushanpi_lite_defconfig
   script:
     - echo "daily build image publish for ${CONF}"
     - |
@@ -999,10 +1004,17 @@ update_download_html_json:
   - cd $CI_PROJECT_DIR
   - remote_dir="/data/kendryte-download/k230/release/linux_sdk_images/daily_build/";
   - scp -P ${DNLD_SRV_PORT} -i ~/.ssh/id_ed25519 tools/web_img/* ${DNLD_SRV}:${remote_dir}/;
-  - ssh -p ${DNLD_SRV_PORT} -i ~/.ssh/id_ed25519 ${DNLD_SRV}  "cd ${remote_dir}; python ./gen_products_json.py";
+  # gen_products_json.py 检测到 linux/debian/ubuntu 新版本时会调用 bbs-be 的
+  # /internal/version-notify 触发订阅邮件通知，需要 BBS_INTERNAL_NOTIFY_SECRET
+  # 共享密钥（在 GitLab CI/CD Settings -> Variables 里配置，Masked+Protected），
+  # 与 bbs-be 的 INTERNAL_NOTIFY_SECRET 保持一致。
+  # SSH 远程会话默认不会继承本地环境变量，需要显式传入。
+  - ssh -p ${DNLD_SRV_PORT} -i ~/.ssh/id_ed25519 ${DNLD_SRV}  "cd ${remote_dir}; BBS_INTERNAL_NOTIFY_SECRET='${BBS_INTERNAL_NOTIFY_SECRET}' python ./gen_products_json.py";
   - local_dir="/data1/k230/release/linux_sdk_images/daily_build/";
   - sudo cp  tools/web_img/* ${local_dir}/ ;
-  - cd ${local_dir}; sudo python ./gen_products_json.py;
+  # sudo 默认会清空环境变量，-E 保留调用者（CI runner）的环境变量，
+  # 这样 BBS_INTERNAL_NOTIFY_SECRET 才能传递到脚本里。
+  - cd ${local_dir}; sudo -E python ./gen_products_json.py;
 
 # main branch
 main_release:
@@ -1095,6 +1107,9 @@ build-image:
         - k230_canmv_defconfig
         - k230d_canmv_defconfig
         - BPI-CanMV-K230D-Zero_defconfig
+        - k230_canmv_01studio_defconfig
+        - k230_canmv_lckfb_defconfig
+        - k230_canmv_v3_defconfig
   variables:
     DST_BASE: /data1/k230/gitlab-ci/images/${CI_PROJECT_NAME}
     SRC_DIR: ./output/${CONF}/images
@@ -1102,7 +1117,7 @@ build-image:
     # MR open
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
-  timeout: 60m
+  timeout: 70m
   script:
     - *show_vars
     - *check_build_result
@@ -1130,6 +1145,9 @@ build-image_all:
         - k230_canmv_v3_defconfig
         - k230_canmv_01studio_emmc_defconfig
         - k230_canmv_dongshanpi_defconfig
+        - k230_evb_defconfig
+        - k230_canmv_gt6700_defconfig
+        - k230d_canmv_lushanpi_lite_defconfig
   variables:
     DST_BASE: /data1/k230/gitlab-ci/images/${CI_PROJECT_NAME}
     SRC_DIR: ./output/${CONF}/images
@@ -1144,7 +1162,7 @@ build-image_all:
     - if: $CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_TAG !~ /^v\d+\.\d+.*$/
     # daily build
     - if: $CI_PIPELINE_SOURCE == "schedule"
-  timeout: 70m
+  timeout: 90m
   script:
     - *show_vars
     - *check_build_result

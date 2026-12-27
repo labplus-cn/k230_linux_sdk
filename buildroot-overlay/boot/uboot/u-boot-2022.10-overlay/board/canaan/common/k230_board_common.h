@@ -24,6 +24,7 @@
  */
 #ifndef __K230_BOARD_H__
 #define __K230_BOARD_H__
+#include "sysctl.h"
 //uboo使用的是 128M@128M  0x8000000---0x100000000
 //假设：密文32MB；明文32M,解压缩后32M, ----
 /*
@@ -100,10 +101,10 @@ typedef enum _en___boot_type{
 
 #define UBOOT_SYS_IN_SPI_NOR_OFF    0x80000
 #define RTT_SYS_IN_SPI_NOR_OFF   CONFIG_SPI_NOR_RTTK_BASE
-#define LINUX_SYS_IN_SPI_NOR_OFF CONFIG_MEM_LINUX_SYS_BASE
+#define LINUX_SYS_IN_SPI_NOR_OFF CONFIG_SPI_NOR_LK_BASE
 
-#define UBOOT_SYS_IN_SPI_NAND_OFF 0x80000
-#define LINUX_SYS_IN_SPI_NAND_OFF 0x00a00000
+#define UBOOT_SYS_IN_SPI_NAND_OFF 0x100000
+#define LINUX_SYS_IN_SPI_NAND_OFF 0x00400000
 #define RTT_SYS_IN_SPI_NAND_OFF 0x00200000
 
 #define IMG_PART_NOT_EXIT 0XFFFFFFFF
@@ -125,4 +126,13 @@ extern void board_ddr_init(void);
 int k230_gpio(char opt, int pin, char *value);
 void wifi_sdio0_rst(void);
 void wifi_gpio_rst(int gpio);
+void enter_to_usb_burn_mode(void);
+
+enum k230_display {
+    K230_DISPLAY_LCD,
+    K230_DISPLAY_HDMI,
+};
+enum k230_display k230_detect_display(const void *blob);
+int k230_fdt_fixup_display(void *blob);
+int k230_fdt_fixup_flash(void *blob);
 #endif
