@@ -1,0 +1,6 @@
+{
+  "name": "lp_plate_v4",
+  "runtime": "native",
+  "entry": "plate_v4",
+  "assets": ["LPD_640.kmodel", "licence_reco.kmodel", "licence.jpg"]
+}

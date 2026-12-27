@@ -1,0 +1,6 @@
+{
+  "name": "lp_ocr_v4",
+  "runtime": "native",
+  "entry": "ocr_v4",
+  "assets": ["ocr_rec_int16.kmodel", "dict_ocr.txt"]
+}

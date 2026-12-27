@@ -1,0 +1,4 @@
+ocr_v4
+*.kmodel
+dict_ocr.txt
+.obj/

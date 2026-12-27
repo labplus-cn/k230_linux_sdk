@@ -1,0 +1,6 @@
+{
+  "name": "lp_face_v4",
+  "runtime": "native",
+  "entry": "face_v4",
+  "assets": ["mbface.kmodel"]
+}

@@ -1,0 +1,7 @@
+{
+  "name": "lp_open_v4",
+  "runtime": "native",
+  "entry": "open_v4",
+  "assets": ["libopen_kws.so.1","reply.wav","zh/model/kws.kmodel","zh/units.txt",
+             "zh/assets/cmvn_mean.npy","zh/assets/cmvn_std.npy","zh/assets/mel_fb.npy","zh/assets/window512.npy"]
+}

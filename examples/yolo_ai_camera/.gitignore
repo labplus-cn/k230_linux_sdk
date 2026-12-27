@@ -1,0 +1,5 @@
+.obj/
+yolo_v4
+*.kmodel
+bus.jpg
+voice/

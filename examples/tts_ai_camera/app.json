@@ -1,0 +1,10 @@
+{
+  "name": "lp_tts_v4", "runtime": "python", "entry": "speak.py",
+  "assets": ["say/speak.sh", "say/speak-v4", "say/COPYING", "say/COPYING.APACHE",
+    "say/COPYING.BSD2", "say/COPYING.UCD", "say/copyright",
+    "say/espeak-ng-data/cmn_dict", "say/espeak-ng-data/en_dict",
+    "say/espeak-ng-data/intonations", "say/espeak-ng-data/phondata",
+    "say/espeak-ng-data/phondata-manifest", "say/espeak-ng-data/phonindex",
+    "say/espeak-ng-data/phontab", "say/espeak-ng-data/lang/sit/cmn",
+    "say/espeak-ng-data/lang/gmw/en"]
+}
