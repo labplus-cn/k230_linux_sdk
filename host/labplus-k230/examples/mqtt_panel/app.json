@@ -1,0 +1,6 @@
+{
+  "name": "lp_mqtt",
+  "runtime": "python",
+  "entry": "main.py",
+  "assets": ["ui.so", "hotspot.py"]
+}

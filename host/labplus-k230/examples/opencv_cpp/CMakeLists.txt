@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(k230_opencv LANGUAGES CXX)
+add_executable(hello main.cpp)
+target_include_directories(hello PRIVATE "${CMAKE_SYSROOT}/usr/include/opencv4")
+target_link_libraries(hello PRIVATE opencv_core)
+configure_file(app.json app.json COPYONLY)

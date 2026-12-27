@@ -1,0 +1,4 @@
+interface:
+  display_name: "K230 1956 固件维护"
+  short_description: "迁移、构建并校验 1956 Linux 固件，调试外设与 USB"
+  default_prompt: "使用 $k230-firmware-development 检查 SDK 与当前固件。"
